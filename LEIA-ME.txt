@@ -1,0 +1,6 @@
+Controle de Impressões
+
+Como usar: abra o arquivo index.html no navegador (duplo clique).
+Senha administrativa inicial: 3452 (troque em Configurações).
+
+Os dados ficam salvos no navegador deste aparelho. Use Configurações > Gerar backup com frequência.
