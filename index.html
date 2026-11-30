@@ -3084,6 +3084,15 @@ function renderConfig() {
                         <input id="em" value="${e(emp.msg || '')}" placeholder="Obrigado pela preferência! Volte sempre." class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
                     </div>
                 </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div><label class="block text-xs font-semibold text-slate-500 mb-1">CNPJ / CPF (opcional)</label><input id="edoc" value="${e(emp.doc || '')}" placeholder="00.000.000/0001-00" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"></div>
+                    <div><label class="block text-xs font-semibold text-slate-500 mb-1">Endereço (opcional)</label><input id="eend" value="${e(emp.end || '')}" placeholder="Rua, número, bairro" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"></div>
+                    <div><label class="block text-xs font-semibold text-slate-500 mb-1">Tipo da chave Pix</label><select id="ept" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">${[['','Detectar automaticamente'],['doc','CPF / CNPJ'],['cel','Celular'],['mail','E-mail'],['rnd','Chave aleatória']].map(([k, l]) => `<option value="${k}" ${(emp.pixT || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+                    <div><label class="block text-xs font-semibold text-slate-500 mb-1">Cidade (usada no Pix copia e cola)</label><input id="ecid" value="${e(emp.cid || '')}" placeholder="Belo Horizonte" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"></div>
+                    <div><label class="block text-xs font-semibold text-slate-500 mb-1">Formato padrão do comprovante</label><select id="efmt" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"><option value="a4" ${(emp.fmt || 'a4') === 'a4' ? 'selected' : ''}>A4 / PDF</option><option value="t80" ${emp.fmt === 't80' ? 'selected' : ''}>Térmica 80mm</option></select></div>
+                    <div><label class="block text-xs font-semibold text-slate-500 mb-1">Logotipo (aparece no comprovante)</label>
+                        <div class="flex items-center gap-3">${emp.logo ? `<img src="${emp.logo}" alt="" class="h-10 rounded bg-white border border-slate-200"><button onclick="removerLogo()" class="text-xs text-rose-500 font-semibold">Remover</button>` : ''}<input type="file" accept="image/*" onchange="lerLogo(this.files[0])" class="text-xs"></div></div>
+                </div>
                 <div class="pt-2 flex justify-end">
                     <button onclick="salvarEmp()" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs shadow-sm">
                         Salvar Dados da Gráfica
@@ -3142,12 +3151,11 @@ function renderConfig() {
 }
 
 function salvarEmp() {
-    db.emp = {
-        nome: ($('#en').value || '').trim(),
-        tel: ($('#et').value || '').trim(),
-        pix: ($('#ep').value || '').trim(),
-        msg: ($('#em').value || '').trim()
-    };
+    const v = id => ($('#' + id) ? $('#' + id).value : '').trim();
+    db.emp = Object.assign({}, db.emp, {
+        nome: v('en'), tel: v('et'), pix: v('ep'), msg: v('em'),
+        doc: v('edoc'), end: v('eend'), cid: v('ecid'), pixT: v('ept'), fmt: v('efmt') || 'a4'
+    });
     save();
     showToast('Dados da gráfica atualizados com sucesso!', 'success');
 }
@@ -3379,7 +3387,7 @@ const TP = {
 let docConfig = { id: '', t: 's', pid: '' };
 
 function recibo(id, t = 's', pid = '') {
-    docConfig = { id, t, pid };
+    docConfig = { id, t, pid, f: (docConfig && docConfig.f) || (db.emp && db.emp.fmt) || 'a4' };
     dview();
 }
 
@@ -3389,215 +3397,268 @@ function dget() {
     return [o, docConfig.t, p];
 }
 
-function docHtml(o, t, p) {
+// ---------- Utilitários do comprovante ----------
+function docCode(o) {
+    let h = 2166136261;
+    const s = o.id + '|' + o.num + '|' + o.total;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+    const x = (h >>> 0).toString(16).toUpperCase().padStart(8, '0');
+    return x.slice(0, 4) + '-' + x.slice(4);
+}
+function itDisc(it) {
+    const br = it.qty * it.preco;
+    if (it.l != null && !isNaN(it.l)) return Math.max(0, r2(br - it.l));
+    const d = it.dm === 'u' ? it.qty * it.dv : it.dm === 'p' ? br * it.dv / 100 : it.dv;
+    return Math.min(Math.max(d || 0, 0), br);
+}
+function crc16(s) {
+    let c = 0xFFFF;
+    for (let i = 0; i < s.length; i++) {
+        c ^= s.charCodeAt(i) << 8;
+        for (let j = 0; j < 8; j++) c = (c & 0x8000) ? ((c << 1) ^ 0x1021) & 0xFFFF : (c << 1) & 0xFFFF;
+    }
+    return c.toString(16).toUpperCase().padStart(4, '0');
+}
+function pixKey(emp) {
+    const k = (emp.pix || '').trim();
+    if (!k) return '';
+    const d = k.replace(/\D/g, ''), T = emp.pixT || '';
+    if (T === 'cel' || (!T && k.startsWith('+'))) return '+' + (d.startsWith('55') && d.length >= 12 ? d : '55' + d);
+    if (T === 'doc') return d;
+    if (T === 'mail' || k.includes('@')) return k.toLowerCase();
+    return k;
+}
+function pixPayload(emp, valor, txid) {
+    const k = pixKey(emp);
+    if (!k) return '';
+    const f = (id, v) => id + String(v.length).padStart(2, '0') + v;
+    const asc = (s, n) => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 ]/g, '').toUpperCase().slice(0, n).trim() || 'NA';
+    const conta = f('00', 'br.gov.bcb.pix') + f('01', k);
+    const p = f('00', '01') + f('26', conta) + f('52', '0000') + f('53', '986') + (valor > 0 ? f('54', valor.toFixed(2)) : '') +
+        f('58', 'BR') + f('59', asc(emp.nome || 'Recebedor', 25)) + f('60', asc(emp.cid || 'Brasil', 15)) +
+        f('62', f('05', txid ? asc(txid, 25).replace(/ /g, '') : '***')) + '6304';
+    return p + crc16(p);
+}
+function docPix(o) {
+    const rs = Math.max(0, r2(o.total - rec(o)));
+    return rs > 0 ? pixPayload(db.emp || {}, rs, 'PED' + o.num) : '';
+}
+
+const RC_CSS = `<style>
+.rc{--ac:#4f46e5;font:13px/1.45 'Plus Jakarta Sans',system-ui,sans-serif;color:#111827;background:#fff;max-width:760px;margin:0 auto;padding:26px 28px;position:relative;box-sizing:border-box;overflow:hidden}
+.rc *{box-sizing:border-box}
+.rc .hd{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;padding-bottom:14px;border-bottom:3px solid var(--ac)}
+.rc .lg{max-height:56px;max-width:150px;margin-bottom:6px;display:block}
+.rc h1{font-size:19px;margin:0;font-weight:800;letter-spacing:-.3px}
+.rc .sm{color:#6b7280;font-size:11.5px}
+.rc .tt{text-align:right}.rc .ty{font-size:14px;font-weight:800;color:var(--ac);text-transform:uppercase;letter-spacing:.4px}
+.rc .no{font:600 22px 'JetBrains Mono',monospace;margin-top:2px}
+.rc .st{display:inline-block;margin-top:6px;padding:3px 12px;border-radius:99px;font-size:11px;font-weight:800;letter-spacing:.6px;color:#fff}
+.rc .st.ok{background:#16a34a}.rc .st.pa{background:#d97706}.rc .st.pe{background:#dc2626}
+.rc .gr{display:grid;grid-template-columns:repeat(2,1fr);gap:8px 20px;padding:14px 0;border-bottom:1px solid #e5e7eb}
+.rc .gr b{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:#9ca3af;font-weight:700}
+.rc .bn{margin:12px 0 0;padding:10px 14px;border-radius:10px;font-weight:700}
+.rc .bn.g{background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0}.rc .bn.b{background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe}
+.rc table{width:100%;border-collapse:collapse;margin-top:12px}
+.rc th{font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:#6b7280;text-align:left;padding:6px 8px;background:#f3f4f6}
+.rc td{padding:7px 8px;border-bottom:1px solid #f0f1f3;vertical-align:top}
+.rc .r{text-align:right}.rc .m{font-family:'JetBrains Mono',monospace}
+.rc .tl{margin:14px 0 0 auto;width:min(310px,100%)}
+.rc .tl div{display:flex;justify-content:space-between;padding:3px 0}
+.rc .tl .tot{font-size:16px;font-weight:800;border-top:2px solid #111827;margin-top:4px;padding-top:7px}
+.rc .tl .sd{background:#fef2f2;color:#b91c1c;font-weight:800;padding:6px 8px;border-radius:8px;margin-top:6px}
+.rc .tl .sd.z{background:#ecfdf5;color:#065f46}
+.rc .pb{height:8px;background:#e5e7eb;border-radius:99px;overflow:hidden;margin:14px 0 4px}.rc .pb i{display:block;height:100%;background:linear-gradient(90deg,#4f46e5,#16a34a)}
+.rc h4{margin:16px 0 0;font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:#6b7280}
+.rc .px{margin-top:14px;padding:12px;border:1.5px dashed var(--ac);border-radius:12px;background:#f8f9ff}
+.rc .px code{display:block;word-break:break-all;font:10px/1.35 'JetBrains Mono',monospace;color:#374151;margin-top:6px;user-select:all}
+.rc .sg{display:flex;gap:30px;margin-top:40px}.rc .sg div{flex:1;border-top:1px solid #111827;text-align:center;font-size:10.5px;color:#6b7280;padding-top:4px}
+.rc .ft{margin-top:18px;padding-top:10px;border-top:1px solid #e5e7eb;text-align:center;color:#6b7280;font-size:11px}
+.rc .wm{position:absolute;top:44%;left:50%;transform:translate(-50%,-50%) rotate(-24deg);font-size:88px;font-weight:900;letter-spacing:6px;opacity:.06;pointer-events:none;white-space:nowrap}
+.rc.t{max-width:302px;padding:8px;font:12px/1.35 'JetBrains Mono',monospace}
+.rc.t .c{text-align:center}.rc.t hr{border:0;border-top:1px dashed #000;margin:6px 0}.rc.t .l{display:flex;justify-content:space-between;gap:6px}.rc.t .px code{font-size:9px}
+@media print{.rc{padding:0;max-width:none}.rc.t{max-width:none}.rc,.rc *{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style>`;
+
+function docHtml(o, t, p, f) {
+    f = f || docConfig.f || 'a4';
     const emp = db.emp || {};
     const rs = Math.max(0, r2(o.total - rec(o)));
-    const isPaid = rs <= 0.005;
+    const st = stt(o), sc = { Pago: 'ok', Parcial: 'pa', Pendente: 'pe' }[st];
+    const pct = o.total > 0 ? Math.min(100, Math.round(rec(o) / o.total * 100)) : 100;
+    const pays = o.pays || [], items = o.items || [];
+    const payload = (t === 'c' || t === 's') ? docPix(o) : '';
+    const code = docCode(o);
 
-    return `
-        <div class="p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl text-slate-800 dark:text-slate-200 max-w-lg mx-auto shadow-xs font-sans text-xs">
-            <!-- Cabeçalho -->
-            <div class="text-center pb-4 border-b border-slate-100 dark:border-slate-800">
-                <h3 class="text-base font-extrabold text-slate-900 dark:text-white uppercase tracking-tight">${e(emp.nome || 'Gráfica Rápida')}</h3>
-                ${emp.tel ? `<div class="text-xs text-slate-500 mt-0.5">WhatsApp / Contato: ${e(emp.tel)}</div>` : ''}
-                <div class="inline-block mt-2 px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-800 font-bold text-slate-700 dark:text-slate-300">
-                    ${TP[t]}
-                </div>
-            </div>
+    if (f === 't80') {
+        return RC_CSS + `<div class="rc t">
+            <div class="c"><b>${e(emp.nome || 'Gráfica Rápida')}</b>${emp.doc ? '<br>' + e(emp.doc) : ''}${emp.tel ? '<br>' + e(emp.tel) : ''}${emp.end ? '<br>' + e(emp.end) : ''}</div><hr>
+            <div class="c"><b>${e(TP[t].toUpperCase())}</b><br>Pedido #${o.num} · ${dts(o.date)}</div>
+            ${o.cli ? `<div>Cliente: ${e(o.cli)}</div>` : ''}<hr>
+            ${items.map(it => `<div>${it.qty}x ${e(it.nome)}</div><div class="l"><span>${brl(it.preco)}${itDisc(it) > 0 ? ' (-' + brl(itDisc(it)) + ')' : ''}</span><span>${brl(it.qty * it.preco - itDisc(it))}</span></div>`).join('')}<hr>
+            <div class="l"><span>Subtotal</span><span>${brl(o.sub)}</span></div>
+            ${o.desc > 0 ? `<div class="l"><span>Desconto</span><span>-${brl(o.desc)}</span></div>` : ''}
+            <div class="l"><b>TOTAL</b><b>${brl(o.total)}</b></div>
+            <div class="l"><span>Pago</span><span>${brl(rec(o))}</span></div>
+            <div class="l"><b>Saldo</b><b>${brl(rs)}</b></div>
+            ${t === 'p' && p ? `<hr><div>Pgto: ${brl(p.valor)} em ${dtp(p.date)} (${e(p.forma)})</div>` : ''}
+            ${rs > 0 && emp.pix ? `<hr><div class="px"><b>PIX:</b> ${e(emp.pix)}${payload ? '<code>' + payload + '</code>' : ''}</div>` : ''}
+            <hr><div class="c">${emp.msg ? e(emp.msg) + '<br>' : ''}Cód. ${code}<br>Documento sem valor fiscal</div></div>`;
+    }
 
-            <!-- Metadados do Pedido -->
-            <div class="py-3 border-b border-slate-100 dark:border-slate-800 space-y-1 text-slate-600 dark:text-slate-400">
-                <div class="flex justify-between"><span>Número do Pedido:</span><b class="font-mono text-slate-900 dark:text-white">#${o.num}</b></div>
-                <div class="flex justify-between"><span>Data / Horário:</span><span>${dts(o.date)}</span></div>
-                ${o.cli ? `<div class="flex justify-between"><span>Cliente:</span><b class="text-slate-900 dark:text-white">${e(o.cli)}</b></div>` : ''}
-                ${o.obs ? `<div class="flex justify-between"><span>Observação:</span><span>${e(o.obs)}</span></div>` : ''}
-            </div>
+    const banner = t === 'p' && p
+        ? `<div class="bn g">Pagamento recebido: ${brl(p.valor)} em ${dtp(p.date)} · ${e(p.forma)}${p.obs ? ' — ' + e(p.obs) : ''}</div>`
+        : t === 'q'
+            ? `<div class="bn g">✓ Declaramos que o pedido nº ${o.num} foi quitado integralmente${pays.length ? ' em ' + dtp(pays[pays.length - 1].date) : ''}.</div>`
+            : t === 'c'
+                ? `<div class="bn b">Saldo em aberto de ${brl(rs)}. Pague pelo Pix abaixo ou combine a melhor forma conosco.</div>` : '';
 
-            <!-- Notificação específica de Pagamento / Quitação -->
-            ${t === 'p' && p ? `
-                <div class="p-3 my-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-100 dark:border-emerald-800">
-                    <span class="font-bold">Pagamento Recebido:</span> ${brl(p.valor)} em ${dtp(p.date)} (${e(p.forma)})
-                    ${p.obs ? `<div class="text-[11px] italic mt-0.5">${e(p.obs)}</div>` : ''}
-                </div>
-            ` : ''}
-
-            ${t === 'q' ? `
-                <div class="p-3 my-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-100 dark:border-emerald-800 font-bold text-center">
-                    ✓ DECLARAMOS QUE ESTE PEDIDO FOI TOTALMENTE QUITADO.
-                </div>
-            ` : ''}
-
-            <!-- Tabela de Itens -->
-            <div class="py-3 border-b border-slate-100 dark:border-slate-800">
-                <table class="w-full text-left">
-                    <thead>
-                        <tr class="text-slate-400 uppercase text-[10px] pb-2">
-                            <th>Item</th>
-                            <th>Qtd</th>
-                            <th>Unit.</th>
-                            <th class="text-right">Total</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-50 dark:divide-slate-800/60 font-mono">
-                        ${(o.items || []).map(it => `
-                            <tr>
-                                <td class="py-1.5 font-sans font-medium text-slate-800 dark:text-slate-200">
-                                    ${e(it.nome)}
-                                    ${it.dv > 0 ? `<span class="block text-[10px] text-rose-500">desc. ${it.dm === 'p' ? it.dv + '%' : brl(it.dv)}</span>` : ''}
-                                </td>
-                                <td class="py-1.5 text-slate-600 dark:text-slate-400">${it.qty}</td>
-                                <td class="py-1.5 text-slate-600 dark:text-slate-400">${brl(it.preco)}</td>
-                                <td class="py-1.5 text-right font-bold text-slate-900 dark:text-white">${brl(it.l || it.qty * it.preco)}</td>
-                            </tr>
-                        `).join('')}
-                    </tbody>
-                </table>
-            </div>
-
-            <!-- Totais e Saldo -->
-            <div class="py-3 space-y-1.5 font-mono text-slate-600 dark:text-slate-400">
-                <div class="flex justify-between"><span>Subtotal:</span><span>${brl(o.sub)}</span></div>
-                ${o.desc > 0 ? `<div class="flex justify-between text-rose-500"><span>Desconto Concedido:</span><span>-${brl(o.desc)}</span></div>` : ''}
-                <div class="flex justify-between text-sm font-bold text-slate-900 dark:text-white pt-1 border-t border-slate-100 dark:border-slate-800">
-                    <span>Total do Pedido:</span>
-                    <span>${brl(o.total)}</span>
-                </div>
-                <div class="flex justify-between text-emerald-600 dark:text-emerald-400">
-                    <span>Total Pago / Recebido:</span>
-                    <span>${brl(rec(o))}</span>
-                </div>
-                <div class="flex justify-between font-bold ${rs > 0 ? 'text-rose-500 text-sm' : 'text-slate-400'}">
-                    <span>Saldo Restante:</span>
-                    <span>${brl(rs)}</span>
-                </div>
-            </div>
-
-            ${t === 'c' && emp.pix ? `
-                <div class="p-3 my-2 rounded-xl bg-slate-50 dark:bg-slate-800 text-center font-mono text-xs border border-slate-200 dark:border-slate-700">
-                    <span class="text-slate-500 block text-[11px] font-sans font-medium">Chave Pix para Pagamento:</span>
-                    <b class="text-indigo-600 dark:text-indigo-400 select-all">${e(emp.pix)}</b>
-                </div>
-            ` : ''}
-
-            ${emp.msg ? `
-                <div class="pt-3 text-center text-slate-400 italic text-[11px]">
-                    ${e(emp.msg)}
-                </div>
-            ` : ''}
+    return RC_CSS + `<div class="rc">
+        <div class="wm">${st === 'Pago' ? 'PAGO' : st === 'Parcial' ? 'PARCIAL' : 'PENDENTE'}</div>
+        <div class="hd">
+            <div>${emp.logo ? `<img class="lg" src="${emp.logo}" alt="">` : ''}<h1>${e(emp.nome || 'Gráfica Rápida')}</h1>
+                <div class="sm">${[emp.doc, emp.tel, emp.end].filter(Boolean).map(x => e(x)).join(' · ')}</div></div>
+            <div class="tt"><div class="ty">${e(TP[t])}</div><div class="no">Nº ${String(o.num).padStart(4, '0')}</div>
+                <span class="st ${sc}">${t === 'q' ? 'QUITADO' : SL[st].toUpperCase()}</span></div>
         </div>
-    `;
+        <div class="gr">
+            <div><b>Cliente</b>${o.cli ? e(o.cli) : '—'}</div>
+            <div><b>Data do pedido</b>${dts(o.date)}</div>
+            <div><b>Código de verificação</b><span class="m">${code}</span></div>
+            <div><b>Emitido em</b>${dts(new Date())}</div>
+            ${o.obs ? `<div style="grid-column:1/-1"><b>Observação</b>${e(o.obs)}</div>` : ''}
+        </div>
+        ${banner}
+        <table><tr><th>#</th><th>Descrição</th><th class="r">Qtd</th><th class="r">Unit.</th><th class="r">Desc.</th><th class="r">Total</th></tr>
+        ${items.map((it, i) => `<tr><td class="m">${i + 1}</td><td>${e(it.nome)}</td><td class="r m">${it.qty}${it.un ? ' ' + e(it.un) : ''}</td><td class="r m">${brl(it.preco)}</td><td class="r m">${itDisc(it) > 0 ? '-' + brl(itDisc(it)) : '—'}</td><td class="r m"><b>${brl(it.qty * it.preco - itDisc(it))}</b></td></tr>`).join('')}</table>
+        <div class="tl">
+            <div><span>Subtotal</span><span class="m">${brl(o.sub)}</span></div>
+            ${o.desc > 0 ? `<div style="color:#dc2626"><span>Descontos</span><span class="m">-${brl(o.desc)}</span></div>` : ''}
+            <div class="tot"><span>Total</span><span class="m">${brl(o.total)}</span></div>
+            <div style="color:#16a34a"><span>Total pago</span><span class="m">${brl(rec(o))}</span></div>
+            <div class="sd ${rs > 0 ? '' : 'z'}"><span>${rs > 0 ? 'Saldo a pagar' : 'Sem saldo pendente'}</span><span class="m">${brl(rs)}</span></div>
+        </div>
+        <div class="pb"><i style="width:${pct}%"></i></div><div class="sm">${pct}% do pedido pago</div>
+        ${pays.length ? `<h4>Histórico de pagamentos</h4><table><tr><th>Data</th><th>Forma</th><th>Obs.</th><th class="r">Valor</th></tr>
+            ${pays.map(x => `<tr${p && x.id === p.id && t === 'p' ? ' style="background:#ecfdf5"' : ''}><td>${dtp(x.date)}</td><td>${e(x.forma)}</td><td>${e(x.obs || '')}</td><td class="r m">${brl(x.valor)}</td></tr>`).join('')}</table>` : ''}
+        ${rs > 0 && emp.pix && (t === 'c' || t === 's') ? `<div class="px"><b>Pague com Pix</b> · ${brl(rs)}<div class="sm">Chave: <b style="color:#111827">${e(emp.pix)}</b></div>${payload ? `<div class="sm" style="margin-top:6px">Pix copia e cola:</div><code>${payload}</code>` : ''}</div>` : ''}
+        ${t === 'p' || t === 'q' ? '<div class="sg"><div>Assinatura de quem recebeu</div><div>Assinatura do cliente</div></div>' : ''}
+        <div class="ft">${emp.msg ? e(emp.msg) + '<br>' : ''}Documento sem valor fiscal · Código ${code}</div>
+    </div>`;
 }
 
 function docTxt(o, t, p) {
     const emp = db.emp || {};
-    const lines = [
-        `*${emp.nome || 'Gráfica Rápida'}*`,
-        `${TP[t]} — Pedido #${o.num}`,
-        `Data: ${dts(o.date)}`
-    ];
-    if (o.cli) lines.push(`Cliente: ${o.cli}`);
-    if (o.obs) lines.push(`Obs: ${o.obs}`);
-    lines.push('');
-
-    (o.items || []).forEach(it => {
-        lines.push(`${it.qty}x ${it.nome} — ${brl(it.l || it.qty * it.preco)}`);
-    });
-
-    lines.push('');
-    if (o.desc > 0) lines.push(`Desconto: -${brl(o.desc)}`);
-    lines.push(`Total do Pedido: ${brl(o.total)}`);
-    lines.push(`Total Recebido: ${brl(rec(o))}`);
-    lines.push(`Saldo Restante: ${brl(Math.max(0, o.total - rec(o)))}`);
-
-    if (t === 'p' && p) {
-        lines.push('', `Pagamento de ${brl(p.valor)} em ${dtp(p.date)} (${p.forma})`);
+    const rs = Math.max(0, r2(o.total - rec(o)));
+    const L = [`🖨️ *${emp.nome || 'Gráfica Rápida'}*`, `📄 *${TP[t]}* — Pedido #${o.num}`, `📅 ${dts(o.date)}`];
+    if (o.cli) L.push(`👤 ${o.cli}`);
+    if (o.obs) L.push(`📝 ${o.obs}`);
+    L.push('', '*Itens*');
+    (o.items || []).forEach(it => L.push(`• ${it.qty}x ${it.nome} — ${brl(it.qty * it.preco - itDisc(it))}`));
+    L.push('');
+    if (o.desc > 0) L.push(`Desconto: -${brl(o.desc)}`);
+    L.push(`💰 *Total: ${brl(o.total)}*`, `✅ Pago: ${brl(rec(o))}`, rs > 0 ? `⏳ *Saldo a pagar: ${brl(rs)}*` : '✔️ Pedido sem saldo pendente');
+    if (t === 'p' && p) L.push('', `Pagamento de ${brl(p.valor)} em ${dtp(p.date)} (${p.forma})`);
+    if (t === 'q') L.push('', '🎉 Pedido quitado. Obrigado!');
+    if (rs > 0 && emp.pix) {
+        L.push('', `💳 Pix: ${emp.pix}`);
+        const pl = docPix(o);
+        if (pl) L.push('Pix copia e cola:', pl);
     }
-    if (t === 'q') {
-        lines.push('', `Pedido quitado integralmente. Obrigado!`);
-    }
-    if (t === 'c' && emp.pix) {
-        lines.push('', `Chave Pix: ${emp.pix}`);
-    }
-    if (emp.msg) {
-        lines.push('', emp.msg);
-    }
-    return lines.join('\n');
+    if (emp.msg) L.push('', emp.msg);
+    L.push('', `Código de verificação: ${docCode(o)}`);
+    return L.join('\n');
 }
 
 function dview() {
     const [o, t, p] = dget();
-    const availableTypes = ['s'];
-    if ((o.pays || []).length > 0) availableTypes.push('p');
-    availableTypes.push(o.total - rec(o) <= 0.005 ? 'q' : 'c');
-    if (!availableTypes.includes(docConfig.t)) docConfig.t = 's';
-
+    const rs = Math.max(0, r2(o.total - rec(o)));
+    const types = ['s'];
+    if ((o.pays || []).length > 0) types.push('p');
+    types.push(rs <= 0.005 ? 'q' : 'c');
+    if (!types.includes(docConfig.t)) docConfig.t = 's';
+    const tel = (db.cliTel || {})[(o.cli || '').trim().toLowerCase()] || '';
+    const btn = (on, label, act) => `<button onclick="${act}" class="px-2.5 py-1 text-xs rounded-lg font-semibold transition ${on ? 'bg-indigo-600 text-white shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'}">${label}</button>`;
     modal(`
-        <div class="space-y-4">
-            <!-- Barra de seleção do tipo de documento -->
+        <div class="space-y-4 p-5">
             <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-                <div class="flex items-center gap-1.5">
-                    ${availableTypes.map(k => `
-                        <button onclick="docConfig.t='${k}';dview()" class="px-2.5 py-1 text-xs rounded-lg font-semibold transition ${docConfig.t === k ? 'bg-indigo-600 text-white shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}">
-                            ${TP[k]}
-                        </button>
-                    `).join('')}
-                </div>
-                ${docConfig.t === 'p' && o.pays.length > 1 ? `
-                    <select onchange="docConfig.pid=this.value;dview()" class="px-2 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
-                        ${o.pays.map(x => `
-                            <option value="${x.id}" ${p && p.id === x.id ? 'selected' : ''}>${dtp(x.date)} · ${brl(x.valor)}</option>
-                        `).join('')}
-                    </select>
-                ` : ''}
+                <div class="flex flex-wrap items-center gap-1.5">${types.map(k => btn(docConfig.t === k, TP[k], `docConfig.t='${k}';dview()`)).join('')}</div>
+                <div class="flex items-center gap-1.5">${btn(docConfig.f === 'a4', 'A4 / PDF', `docConfig.f='a4';dview()`)}${btn(docConfig.f === 't80', 'Térmica 80mm', `docConfig.f='t80';dview()`)}</div>
             </div>
-
-            <!-- Pré-visualização do Documento -->
-            <div id="receipt-preview-area">
-                ${docHtml(o, docConfig.t, p)}
-            </div>
-
-            <!-- WhatsApp Input -->
+            ${docConfig.t === 'p' && o.pays.length > 1 ? `<select onchange="docConfig.pid=this.value;dview()" class="px-2 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+                ${o.pays.map(x => `<option value="${x.id}" ${p && p.id === x.id ? 'selected' : ''}>${dtp(x.date)} · ${brl(x.valor)}</option>`).join('')}</select>` : ''}
+            <div id="receipt-preview-area" class="rounded-xl bg-slate-200 dark:bg-slate-950 p-2 sm:p-4 overflow-auto max-h-[58vh]">${docHtml(o, docConfig.t, p, docConfig.f)}</div>
             <div>
-                <label class="block text-xs font-semibold text-slate-400 mb-1">WhatsApp do Cliente (com DDD)</label>
-                <input id="wn" inputmode="tel" placeholder="(31) 99999-9999" class="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+                <label class="block text-xs font-semibold text-slate-400 mb-1">WhatsApp do cliente (com DDD)${o.cli ? ' — fica guardado para ' + e(o.cli) : ''}</label>
+                <input id="wn" value="${e(tel)}" inputmode="tel" placeholder="(31) 99999-9999" class="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
             </div>
-
-            <!-- Barra de Ações -->
             <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <button onclick="fechar()" class="px-3.5 py-2 text-xs font-semibold text-slate-600 rounded-xl hover:bg-slate-100">Fechar</button>
-                <button onclick="copiarComprovanteTexto()" class="px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 text-slate-700 dark:text-slate-300">Copiar Texto</button>
-                <button onclick="enviarWhatsAppRecibo()" class="px-3.5 py-2 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5 shadow-xs">
-                    <span>WhatsApp</span>
-                </button>
-                <button onclick="imprimirRecibo()" class="px-4 py-2 text-xs font-semibold rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs">
-                    Imprimir / PDF
-                </button>
+                <button onclick="fechar()" class="px-3.5 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800">Fechar</button>
+                <button onclick="copiarComprovanteTexto()" class="px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300">Copiar texto</button>
+                ${docPix(o) ? `<button onclick="copiarPixRecibo()" class="px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300">Copiar Pix</button>` : ''}
+                <button onclick="baixarRecibo()" class="px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300">Baixar arquivo</button>
+                ${navigator.share ? `<button onclick="compartilharRecibo()" class="px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300">Compartilhar</button>` : ''}
+                <button onclick="enviarWhatsAppRecibo()" class="px-3.5 py-2 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs">WhatsApp</button>
+                <button onclick="imprimirRecibo()" class="px-4 py-2 text-xs font-semibold rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs">Imprimir / PDF</button>
             </div>
         </div>
-    `, 'max-w-lg');
+    `, 'max-w-3xl');
 }
 
+function copiarTxt(txt, msg) {
+    const fb = () => { const a = document.createElement('textarea'); a.value = txt; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); showToast(msg, 'success'); } catch (x) { showToast('Não foi possível copiar.', 'error'); } a.remove(); };
+    if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => showToast(msg, 'success'), fb); else fb();
+}
+function copiarComprovanteTexto() { const [o, t, p] = dget(); copiarTxt(docTxt(o, t, p), 'Comprovante copiado!'); }
+function copiarPixRecibo() { const [o] = dget(); copiarTxt(docPix(o), 'Pix copia e cola copiado!'); }
+function compartilharRecibo() {
+    const [o, t, p] = dget();
+    navigator.share({ title: `${TP[t]} #${o.num}`, text: docTxt(o, t, p) }).catch(() => {});
+}
+function baixarRecibo() {
+    const [o, t, p] = dget();
+    const page = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + e(TP[t]) + ' #' + o.num + '</title><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;600;800&display=swap" rel="stylesheet"></head><body style="margin:0;padding:16px;background:#f3f4f6">' + docHtml(o, t, p, docConfig.f) + '</body></html>';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([page], { type: 'text/html;charset=utf-8' }));
+    a.download = `comprovante-pedido-${o.num}.html`;
+    a.click();
+    showToast('Arquivo baixado. Abra e use Imprimir > Salvar como PDF.', 'success');
+}
 function imprimirRecibo() {
     const [o, t, p] = dget();
-    $('#print-container').innerHTML = docHtml(o, t, p);
+    $('#print-container').innerHTML = docHtml(o, t, p, docConfig.f);
+    let s = document.getElementById('pg-style');
+    if (!s) { s = document.createElement('style'); s.id = 'pg-style'; document.head.appendChild(s); }
+    s.textContent = docConfig.f === 't80' ? '@page{size:80mm auto;margin:2mm}' : '@page{size:A4;margin:12mm}';
+    const off = () => { s.remove(); window.removeEventListener('afterprint', off); };
+    window.addEventListener('afterprint', off);
     window.print();
 }
-
-function copiarComprovanteTexto() {
-    const [o, t, p] = dget();
-    const txt = docTxt(o, t, p);
-    navigator.clipboard.writeText(txt).then(() => {
-        showToast('Comprovante copiado!', 'success');
-    });
-}
-
 function enviarWhatsAppRecibo() {
     const [o, t, p] = dget();
     const tel = ($('#wn').value || '').replace(/\D/g, '');
     const num = tel.length === 10 || tel.length === 11 ? '55' + tel : tel;
-    const txt = docTxt(o, t, p);
-    window.open('https://wa.me/' + num + '?text=' + encodeURIComponent(txt), '_blank');
+    if (o.cli && num) { db.cliTel = db.cliTel || {}; db.cliTel[o.cli.trim().toLowerCase()] = tel; save(); }
+    window.open('https://wa.me/' + num + '?text=' + encodeURIComponent(docTxt(o, t, p)), '_blank');
 }
+function lerLogo(f) {
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => {
+        const im = new Image();
+        im.onload = () => {
+            const k = Math.min(1, 320 / Math.max(im.width, im.height)), c = document.createElement('canvas');
+            c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+            c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+            db.emp = db.emp || {}; db.emp.logo = c.toDataURL('image/png'); save();
+            showToast('Logo salvo!', 'success'); renderConfig();
+        };
+        im.onerror = () => showToast('Imagem inválida.', 'error');
+        im.src = r.result;
+    };
+    r.readAsDataURL(f);
+}
+function removerLogo() { if (db.emp) { delete db.emp.logo; save(); renderConfig(); } }
 
 // Helpers Gerais de CSV
 function downloadCsv(rows, filename) {
