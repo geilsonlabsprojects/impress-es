@@ -257,7 +257,9 @@ function loadDb() {
         };
     }
     norm();
+    SIG = sigOf(db);
 }
+var SIG;
 
 function norm() {
     db.cats = db.cats || ['Papel fotográfico', 'Impressões coloridas', 'Impressões preto e branco', 'Papel adesivo', 'Plastificação', 'Encadernação', 'Outros serviços'];
@@ -268,7 +270,11 @@ function norm() {
     db.stock = db.stock || [];
     db.mov = db.mov || [];
     db.emp = db.emp || { nome: 'Minha Gráfica & Cópias', tel: '(00) 00000-0000', pix: '', msg: 'Obrigado pela preferência!' };
-    db.sync = db.sync || { autoSync: true, remoteUrl: '', apiKey: '', lastSync: 0, status: 'synced' };
+    db.sync = db.sync || { autoSync: true };
+    delete db.sync.apiKey; delete db.sync.remoteUrl;
+    db.quotes = db.quotes || [];
+    db.del = db.del || {};
+    db.qseq = db.qseq || 1;
     db.updatedAt = db.updatedAt || Date.now();
 }
 
@@ -277,15 +283,17 @@ loadDb();
 // Sincronização e Salvamento
 function save(notify = true) {
     db.updatedAt = Date.now();
+    stampChanges();
     const success = ls('imp', JSON.stringify(db));
     if (success) {
+        bkAuto();
         updateSyncStatus('saved');
         if (notify && broadcast) {
             try {
                 broadcast.postMessage({ type: 'SYNC_UPDATE', time: db.updatedAt, seq: db.seq });
             } catch (err) {}
         }
-        if (db.sync.autoSync && db.sync.remoteUrl) {
+        if (db.sync.autoSync !== false && cloudOn()) {
             scheduleCloudSync();
         }
     } else {
@@ -326,8 +334,8 @@ function updateSyncStatus(state) {
     if (shopDesktop && db.emp && db.emp.nome) shopDesktop.textContent = db.emp.nome;
 
     if (state === 'saved' || state === 'synced') {
-        if (title) title.textContent = db.sync.remoteUrl ? 'Nuvem Conectada' : 'Sincronizado';
-        if (sub) sub.textContent = db.sync.remoteUrl ? 'Multi-dispositivo ativo' : 'Multi-abas ativo';
+        if (title) title.textContent = cloudOn() ? 'Nuvem Conectada' : 'Sincronizado';
+        if (sub) sub.textContent = cloudOn() ? 'Multi-dispositivo ativo' : 'Multi-abas ativo';
         if (dotDesktop) dotDesktop.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse-dot shrink-0';
         if (dotMobile) dotMobile.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse-dot';
     } else if (state === 'syncing') {
@@ -335,6 +343,11 @@ function updateSyncStatus(state) {
         if (sub) sub.textContent = 'Enviando alterações...';
         if (dotDesktop) dotDesktop.className = 'w-2.5 h-2.5 rounded-full bg-indigo-500 animate-spin shrink-0';
         if (dotMobile) dotMobile.className = 'w-2 h-2 rounded-full bg-indigo-500 animate-spin';
+    } else if (state === 'offline') {
+        if (title) title.textContent = 'Sem conexão com a nuvem';
+        if (sub) sub.textContent = 'Dados salvos neste aparelho';
+        if (dotDesktop) dotDesktop.className = 'w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0';
+        if (dotMobile) dotMobile.className = 'w-2 h-2 rounded-full bg-amber-500';
     } else if (state === 'error') {
         if (title) title.textContent = 'Falha ao salvar';
         if (sub) sub.textContent = 'Verifique o armazenamento';
@@ -458,6 +471,7 @@ function toggleTheme() {
 const PAGES = [
     ['dash', 'Visão Geral', 'dash'],
     ['ped', 'Novo Pedido (PDV)', 'ped'],
+    ['orc', 'Orçamentos', 'hist'],
     ['hist', 'Histórico', 'hist'],
     ['pag', 'Pagamentos', 'pag'],
     ['dev', 'Devedores', 'dev'],
@@ -563,6 +577,7 @@ function render() {
         est: renderEstoque,
         mov: renderMovimentacao,
         rel: renderRelatorios,
+        orc: renderOrcamentos,
         cfg: renderConfig
     };
     if (pageFns[cur]) {
@@ -884,7 +899,7 @@ function renderDashboard() {
 // TELA: NOVO PEDIDO (FRENTE DE CAIXA / PDV)
 // ==========================================
 function newCart() {
-    cart = { id: null, items: [], odt: 'p', odv: 0, pay: 0, forma: 'Pix', cli: '', obs: '' };
+    cart = { id: null, qid: null, items: [], odt: 'p', odv: 0, pay: 0, forma: 'Pix', cli: '', obs: '' };
 }
 
 function calc(c) {
@@ -948,7 +963,7 @@ function renderPedido() {
             <!-- Header -->
             <div class="flex items-center justify-between">
                 <div>
-                    <h2 class="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">${cart.id ? 'Editar Pedido #' + cart.id : 'Frente de Caixa (PDV)'}</h2>
+                    <h2 class="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">${cart.id ? 'Editar Pedido #' + ((db.orders.find(x => x.id === cart.id) || {}).num || '') : cart.qid ? 'Editar Orçamento #' + ((db.quotes.find(x => x.id === cart.qid) || {}).num || '') : 'Frente de Caixa (PDV)'}</h2>
                     <p class="text-sm text-slate-500 dark:text-slate-400">Monte o orçamento ou lance a venda direta no balcão.</p>
                 </div>
                 <button onclick="newCart();renderPedido()" class="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
@@ -977,6 +992,7 @@ function renderPedido() {
                         }).join('')}
                     </div>
 
+                    <div class="flex flex-wrap gap-1.5 items-center"><span class="text-[11px] font-semibold text-slate-400 mr-1">Mais usados:</span>${topProds().map(p => `<button onclick="addQuick('${p.id}')" class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300">+ ${e(p.nome)}</button>`).join('')}</div>
                     <!-- Seletor Rápido de Produto -->
                     <div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col sm:flex-row items-center gap-3">
                         <div class="flex-1 w-full">
@@ -1149,6 +1165,7 @@ function renderPedido() {
                                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
                                 <span>Salvar & Gerar Comprovante</span>
                             </button>
+                            <button onclick="salvarOrcamento()" class="py-3 px-4 rounded-xl border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-sm transition">Orçamento</button>
                         </div>
                     </div>
                 </div>
@@ -1239,6 +1256,7 @@ function salvarPedido() {
     if (cart.items.some(i => !(i.qty > 0))) return aviso('Verifique as quantidades de cada item (devem ser maiores que zero).');
 
     const existingOrder = cart.id && db.orders.find(x => x.id === cart.id);
+    if (existingOrder) estornarBaixa(existingOrder, 'Estorno por edição');
 
     const orderRecord = {
         id: cart.id || uid(),
@@ -1266,10 +1284,15 @@ function salvarPedido() {
         });
     }
 
+    aplicarBaixa(orderRecord);
     if (existingOrder) {
         db.orders[db.orders.indexOf(existingOrder)] = orderRecord;
     } else {
         db.orders.push(orderRecord);
+    }
+    if (cart.qid) {
+        const qt = (db.quotes || []).find(x => x.id === cart.qid);
+        if (qt) { qt.status = 'aprovado'; qt.orderId = orderRecord.id; }
     }
 
     save();
@@ -1488,6 +1511,19 @@ function pform(id) {
                 <label class="block text-xs font-semibold text-slate-500 mb-1">Preço Unitário (R$)</label>
                 <input id="fp" type="number" min="0" step="0.01" value="${p.preco}" class="w-full px-3 py-2 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
             </div>
+            <div class="grid grid-cols-3 gap-3 items-end">
+                <div class="col-span-2">
+                    <label class="block text-xs font-semibold text-slate-500 mb-1">Baixa automática no estoque (opcional)</label>
+                    <select id="fcs" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+                        <option value="">Não controlar</option>
+                        ${db.stock.map(m => `<option value="${m.id}" ${p.cons && p.cons.sid === m.id ? 'selected' : ''}>${e(m.nome)} (${e(m.un)})</option>`).join('')}
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-500 mb-1">Gasta por unidade</label>
+                    <input id="fcq" type="number" min="0" step="any" value="${p.cons ? p.cons.q : 1}" class="w-full px-3 py-2 text-sm font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+                </div>
+            </div>
             <div>
                 <label class="block text-xs font-semibold text-slate-500 mb-1">Descrição Detalhada (Opcional)</label>
                 <input id="fd" value="${e(p.desc || '')}" placeholder="Gramatura, acabamento, observações..." class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
@@ -1519,7 +1555,8 @@ function sProd(id) {
         desc: ($('#fd').value || '').trim(),
         preco: r2(pr),
         un: u,
-        ativo: $('#fa').checked
+        ativo: $('#fa').checked,
+        cons: ($('#fcs') && $('#fcs').value) ? { sid: $('#fcs').value, q: Math.max(0.0001, +$('#fcq').value || 1) } : null
     };
     if (id) {
         Object.assign(db.prods.find(p => p.id === id), d);
@@ -1618,6 +1655,7 @@ function renderHistorico() {
                                         <td class="py-3 text-right">
                                             <div class="flex items-center justify-end gap-1.5">
                                                 <button onclick="recibo('${o.id}')" class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium" title="Imprimir ou Enviar">Comprovante</button>
+                                                <button onclick="duplicar('${o.id}')" class="px-2 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300" title="Duplicar pedido">⧉</button>
                                                 <button onclick="editar('${o.id}')" class="px-2 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300" title="Editar">✎</button>
                                                 <button onclick="delPed('${o.id}')" class="px-2 py-1 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950" title="Excluir">×</button>
                                             </div>
@@ -1635,6 +1673,8 @@ function renderHistorico() {
 
 function delPed(id) {
     confirmar('Deseja excluir este pedido permanentemente? Isso removerá também o histórico de pagamentos atrelado a ele.', () => {
+        const gone = db.orders.find(o => o.id === id);
+        if (gone) estornarBaixa(gone, 'Estorno por exclusão');
         db.orders = db.orders.filter(o => o.id !== id);
         save();
         renderHistorico();
@@ -3090,6 +3130,7 @@ function renderConfig() {
                     <div><label class="block text-xs font-semibold text-slate-500 mb-1">Tipo da chave Pix</label><select id="ept" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">${[['','Detectar automaticamente'],['doc','CPF / CNPJ'],['cel','Celular'],['mail','E-mail'],['rnd','Chave aleatória']].map(([k, l]) => `<option value="${k}" ${(emp.pixT || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
                     <div><label class="block text-xs font-semibold text-slate-500 mb-1">Cidade (usada no Pix copia e cola)</label><input id="ecid" value="${e(emp.cid || '')}" placeholder="Belo Horizonte" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"></div>
                     <div><label class="block text-xs font-semibold text-slate-500 mb-1">Formato padrão do comprovante</label><select id="efmt" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"><option value="a4" ${(emp.fmt || 'a4') === 'a4' ? 'selected' : ''}>A4 / PDF</option><option value="t80" ${emp.fmt === 't80' ? 'selected' : ''}>Térmica 80mm</option></select></div>
+                    <div><label class="block text-xs font-semibold text-slate-500 mb-1">Validade do orçamento (dias)</label><input id="eorc" type="number" min="1" value="${emp.orcDias || 7}" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"></div>
                     <div><label class="block text-xs font-semibold text-slate-500 mb-1">Logotipo (aparece no comprovante)</label>
                         <div class="flex items-center gap-3">${emp.logo ? `<img src="${emp.logo}" alt="" class="h-10 rounded bg-white border border-slate-200"><button onclick="removerLogo()" class="text-xs text-rose-500 font-semibold">Remover</button>` : ''}<input type="file" accept="image/*" onchange="lerLogo(this.files[0])" class="text-xs"></div></div>
                 </div>
@@ -3126,6 +3167,8 @@ function renderConfig() {
                 </div>
             </div>
 
+            ${bkCard()}
+
             <!-- Alterar Senha Administrativa -->
             <div class="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
                 <h3 class="text-base font-bold text-slate-900 dark:text-white">Segurança & Senha Mestra</h3>
@@ -3154,7 +3197,7 @@ function salvarEmp() {
     const v = id => ($('#' + id) ? $('#' + id).value : '').trim();
     db.emp = Object.assign({}, db.emp, {
         nome: v('en'), tel: v('et'), pix: v('ep'), msg: v('em'),
-        doc: v('edoc'), end: v('eend'), cid: v('ecid'), pixT: v('ept'), fmt: v('efmt') || 'a4'
+        doc: v('edoc'), end: v('eend'), cid: v('ecid'), pixT: v('ept'), fmt: v('efmt') || 'a4', orcDias: Math.max(1, +v('eorc') || 7)
     });
     save();
     showToast('Dados da gráfica atualizados com sucesso!', 'success');
@@ -3227,6 +3270,7 @@ function confirmarRestauracao() {
     }
 
     confirmar('Atenção: Restaurar este backup substituirá todos os dados locais atuais. Deseja prosseguir?', () => {
+        bkAuto(true);
         db = parsed;
         norm();
         save();
@@ -3239,139 +3283,382 @@ function confirmarRestauracao() {
 // ==========================================
 // CENTRAL DE SINCRONIZAÇÃO EM NUVEM & MULTI-DISPOSITIVO
 // ==========================================
-function openSyncModal() {
-    const sync = db.sync || {};
-    modal(`
-        <div class="space-y-5">
-            <div class="flex items-center gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
-                <div class="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 flex items-center justify-center shrink-0">
-                    ${SVG_ICONS.sync}
-                </div>
-                <div>
-                    <h3 class="text-base font-bold text-slate-900 dark:text-white">Central de Sincronização</h3>
-                    <p class="text-xs text-slate-400">Sincronismo multi-aba e integração em nuvem para múltiplos aparelhos.</p>
-                </div>
-            </div>
+// ==========================================
+// NUVEM SEGURA (Supabase com login + RLS) E BACKUPS
+// ==========================================
+const CLOUD_KEY = 'imp_cloud';
+const MERGE_ARR = ['orders', 'prods', 'exp', 'stock', 'mov', 'quotes'];
+const CLOUD_SQL = `create table if not exists public.app_state (
+  id text primary key,
+  owner uuid not null default auth.uid(),
+  data jsonb not null,
+  updated_at bigint not null default 0
+);
+alter table public.app_state enable row level security;
+revoke all on public.app_state from anon;
+drop policy if exists "somente o dono" on public.app_state;
+create policy "somente o dono" on public.app_state
+  for all to authenticated
+  using (owner = auth.uid())
+  with check (owner = auth.uid());`;
 
-            <!-- Status das Camadas de Sincronização -->
-            <div class="space-y-2.5">
-                <!-- Camada 1: Multi-Abas -->
-                <div class="p-3.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 flex items-center justify-between">
-                    <div class="flex items-center gap-2.5">
-                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse-dot"></span>
-                        <div>
-                            <span class="text-xs font-bold text-emerald-950 dark:text-emerald-200 block">Sincronização em Tempo Real (Abas & Telas)</span>
-                            <span class="text-[11px] text-emerald-700 dark:text-emerald-400">Qualquer venda registrada em outra aba atualiza esta tela instantaneamente.</span>
-                        </div>
-                    </div>
-                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-200 dark:bg-emerald-900 text-emerald-800 dark:text-emerald-200">ATIVO</span>
-                </div>
+function cloudCfg() { try { return JSON.parse(lg(CLOUD_KEY)) || {}; } catch (x) { return {}; } }
+function cloudSet(c) { ls(CLOUD_KEY, JSON.stringify(c)); }
+function cloudOn() { const c = cloudCfg(); return !!(c.url && c.key && c.refresh); }
 
-                <!-- Camada 2: Conexão Nuvem / Servidor Remoto -->
-                <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
-                    <div class="flex items-center justify-between">
-                        <span class="text-xs font-bold text-slate-800 dark:text-slate-200">Sincronização Remota (Celular, Tablet, Outro PC)</span>
-                        <label class="relative inline-flex items-center cursor-pointer">
-                            <input type="checkbox" id="sync-auto" ${sync.autoSync ? 'checked' : ''} class="sr-only peer">
-                            <div class="w-9 h-5 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
-                            <span class="ml-2 text-xs font-medium text-slate-600 dark:text-slate-300">Auto-Sync</span>
-                        </label>
-                    </div>
-
-                    <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                        Conecte a um endpoint de armazenamento em nuvem (ex: Supabase REST, KV Store, JSONBin ou Webhook próprio) para compartilhar o mesmo banco de dados com seus funcionários ou em seu celular.
-                    </p>
-
-                    <div>
-                        <label class="block text-[11px] font-semibold text-slate-400 mb-1">URL do Endpoint / API de Sincronização (Opcional)</label>
-                        <input id="sync-url" value="${e(sync.remoteUrl || '')}" placeholder="https://seu-servidor-ou-supabase.com/api/sync" class="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
-                    </div>
-
-                    <div>
-                        <label class="block text-[11px] font-semibold text-slate-400 mb-1">Chave Secreta / API Key / Token de Acesso</label>
-                        <input id="sync-key" type="password" value="${e(sync.apiKey || '')}" placeholder="Token de autenticação" class="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
-                    </div>
-
-                    <div class="flex items-center gap-2 pt-1">
-                        <button onclick="salvarConfigSync()" class="px-3 py-1.5 rounded-xl bg-indigo-600 text-white font-semibold text-xs shadow-xs">Salvar Configuração</button>
-                        <button onclick="testarConexaoNuvem()" class="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-600 text-xs font-medium text-slate-700 dark:text-slate-300">Testar Conexão</button>
-                    </div>
-                </div>
-
-                <!-- Camada 3: Compartilhar Banco via Código / Link Direto -->
-                <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center justify-between">
-                    <div>
-                        <span class="text-xs font-bold text-slate-800 dark:text-slate-200 block">Transferir para Celular via Arquivo Rápido</span>
-                        <span class="text-[11px] text-slate-400">Gere um pacote seguro de dados para abrir no navegador do celular.</span>
-                    </div>
-                    <button onclick="bkp()" class="px-3 py-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold">Baixar Dados</button>
-                </div>
-            </div>
-
-            <div class="flex justify-end pt-2">
-                <button onclick="fechar()" class="px-4 py-2 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">Fechar</button>
-            </div>
-        </div>
-    `, 'max-w-lg');
+function sigOf(d) {
+    const m = {};
+    ['orders', 'prods', 'exp', 'stock', 'mov', 'quotes'].forEach(k => (d[k] || []).forEach(x => {
+        if (x && x.id) { const { _u, ...r } = x; m[x.id] = JSON.stringify(r); }
+    }));
+    return m;
+}
+function stampChanges() {
+    if (!SIG) SIG = sigOf(db);
+    const now = Date.now(), seen = {};
+    db.del = db.del || {};
+    MERGE_ARR.forEach(k => (db[k] = db[k] || []).forEach(x => {
+        if (!x || !x.id) return;
+        seen[x.id] = 1;
+        const { _u, ...r } = x, s = JSON.stringify(r);
+        if (SIG[x.id] !== s) { x._u = now; SIG[x.id] = s; delete db.del[x.id]; }
+    }));
+    Object.keys(SIG).forEach(id => { if (!seen[id]) { db.del[id] = now; delete SIG[id]; } });
+    Object.keys(db.del).forEach(id => { if (now - db.del[id] > 90 * 864e5) delete db.del[id]; });
 }
 
-function salvarConfigSync() {
-    db.sync = db.sync || {};
-    db.sync.autoSync = $('#sync-auto').checked;
-    db.sync.remoteUrl = ($('#sync-url').value || '').trim();
-    db.sync.apiKey = ($('#sync-key').value || '').trim();
-    save();
-    showToast('Configurações de sincronização salvas!', 'success');
+function mergeDb(L, R) {
+    const win = (L.updatedAt || 0) > (R.updatedAt || 0) ? L : R, lose = win === L ? R : L;
+    const out = Object.assign({}, lose, win);
+    const del = Object.assign({}, R.del || {});
+    Object.entries(L.del || {}).forEach(([k, v]) => { del[k] = Math.max(del[k] || 0, v); });
+    MERGE_ARR.forEach(k => {
+        const m = new Map();
+        [L[k] || [], R[k] || []].forEach(arr => arr.forEach(x => {
+            const o = m.get(x.id);
+            if (!o || (x._u || 0) >= (o._u || 0)) m.set(x.id, x);
+        }));
+        const live = id => { const x = m.get(id); return x && !(del[id] && del[id] >= (x._u || 0)); };
+        const ord = [], used = new Set();
+        (L[k] || []).forEach(x => { if (live(x.id) && !used.has(x.id)) { ord.push(m.get(x.id)); used.add(x.id); } });
+        (R[k] || []).forEach(x => { if (live(x.id) && !used.has(x.id)) { ord.push(m.get(x.id)); used.add(x.id); } });
+        out[k] = ord;
+    });
+    out.del = del;
+    out.seq = Math.max(L.seq || 1, R.seq || 1);
+    out.qseq = Math.max(L.qseq || 1, R.qseq || 1);
+    return out;
+}
+function canon(v) {
+    return JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((a, c) => (a[c] = x[c], a), {}) : x);
+}
+function cloudSnapshot() {
+    const s = JSON.parse(JSON.stringify(db));
+    delete s.sync; delete s.ph; delete s.bk;
+    return s;
+}
+function cloudApply(M) {
+    const keep = { sync: db.sync, ph: db.ph, bk: db.bk };
+    db = Object.assign({}, M, keep);
+    norm();
+    SIG = sigOf(db);
+    ls('imp', JSON.stringify(db));
+    if (broadcast) { try { broadcast.postMessage({ type: 'SYNC_UPDATE', time: db.updatedAt, seq: db.seq }); } catch (x) {} }
 }
 
-async function testarConexaoNuvem() {
-    const url = ($('#sync-url').value || '').trim();
-    const key = ($('#sync-key').value || '').trim();
-    if (!url) return aviso('Por favor, informe uma URL de endpoint primeiro.');
+async function cloudToken() {
+    const c = cloudCfg();
+    if (c.access && c.exp > Date.now() + 60000) return c.access;
+    const r = await fetch(c.url + '/auth/v1/token?grant_type=refresh_token', {
+        method: 'POST', headers: { apikey: c.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: c.refresh })
+    });
+    if (!r.ok) throw new Error('Sessão expirada. Entre novamente na nuvem.');
+    const j = await r.json();
+    cloudSet(Object.assign({}, c, { access: j.access_token, refresh: j.refresh_token, exp: Date.now() + j.expires_in * 1000 }));
+    return j.access_token;
+}
+async function cloudReq(path, opts = {}) {
+    const c = cloudCfg(), t = await cloudToken();
+    return fetch(c.url + '/rest/v1/' + path, Object.assign({}, opts, {
+        headers: Object.assign({ apikey: c.key, Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, opts.headers || {})
+    }));
+}
+async function cloudErr(r) {
+    try { const j = await r.json(); return j.message || j.error_description || j.msg || ('Erro ' + r.status); } catch (x) { return 'Erro ' + r.status; }
+}
 
+async function cloudLogin() {
+    const url = ($('#cl-url').value || '').trim().replace(/\/+$/, ''), key = ($('#cl-key').value || '').trim();
+    const mail = ($('#cl-mail').value || '').trim(), pass = $('#cl-pass').value || '';
+    const err = $('#cl-err');
+    if (!/^https:\/\/[^\s]+$/.test(url) || !key || !mail || !pass) { err.textContent = 'Preencha a URL (https), a chave pública, o e-mail e a senha.'; return; }
+    err.textContent = 'Conectando...';
+    try {
+        const r = await fetch(url + '/auth/v1/token?grant_type=password', {
+            method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: mail, password: pass })
+        });
+        if (!r.ok) { err.textContent = (await cloudErr(r)).replace('Invalid login credentials', 'E-mail ou senha incorretos.'); return; }
+        const j = await r.json();
+        cloudSet({ url, key, email: mail, access: j.access_token, refresh: j.refresh_token, exp: Date.now() + j.expires_in * 1000, last: 0 });
+        $('#cl-pass').value = '';
+        showToast('Conectado à nuvem!', 'success');
+        await cloudSync(true);
+        openSyncModal();
+    } catch (x) { err.textContent = 'Não foi possível conectar: ' + x.message; }
+}
+function cloudLogout() {
+    confirmar('Desconectar da nuvem neste aparelho? Os dados continuam salvos aqui e na nuvem.', () => { cloudSet({}); updateSyncStatus('saved'); openSyncModal(); });
+}
+
+let cloudBusy = false, cloudTimer;
+function scheduleCloudSync() { clearTimeout(cloudTimer); cloudTimer = setTimeout(() => cloudSync(false), 2500); }
+async function cloudSync(manual) {
+    if (!cloudOn() || cloudBusy) return;
+    cloudBusy = true;
     updateSyncStatus('syncing');
     try {
-        const res = await fetch(url, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                ...(key ? { 'Authorization': `Bearer ${key}` } : {})
-            },
-            body: JSON.stringify({ ping: true, time: Date.now() })
-        });
-        if (res.ok) {
-            updateSyncStatus('synced');
-            showToast('Conexão com a nuvem estabelecida com sucesso!', 'success');
-        } else {
-            updateSyncStatus('error');
-            aviso(`O servidor respondeu com status ${res.status}. Verifique suas credenciais.`, 'Atenção');
+        const r = await cloudReq('app_state?id=eq.main&select=data');
+        if (!r.ok) throw new Error(await cloudErr(r));
+        const rows = await r.json();
+        const strip = s => { const c = Object.assign({}, s); delete c.updatedAt; return canon(c); };
+        const local = cloudSnapshot();
+        let merged = local, remoteData = null;
+        if (rows.length) {
+            remoteData = rows[0].data;
+            merged = mergeDb(local, remoteData);
+            if (strip(merged) !== strip(local)) {
+                cloudApply(merged);
+                const aberto = $('#app-modal') && $('#app-modal').open;
+                if (!aberto && cur !== 'ped') render();
+                if (manual) showToast('Dados atualizados com a nuvem.', 'info');
+            }
         }
-    } catch (err) {
-        updateSyncStatus('error');
-        aviso(`Não foi possível conectar ao servidor: ${err.message}. Verifique a URL e CORS.`, 'Falha de Conexão');
-    }
+        if (!remoteData || strip(merged) !== strip(remoteData)) {
+            const pr = await cloudReq('app_state?on_conflict=id', {
+                method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+                body: JSON.stringify({ id: 'main', data: merged, updated_at: Date.now() })
+            });
+            if (!pr.ok) throw new Error(await cloudErr(pr));
+        }
+        cloudSet(Object.assign({}, cloudCfg(), { last: Date.now() }));
+        updateSyncStatus('synced');
+        if (manual) showToast('Sincronizado com a nuvem.', 'success');
+    } catch (x) {
+        updateSyncStatus('offline');
+        if (manual) aviso('Não foi possível sincronizar: ' + x.message);
+    } finally { cloudBusy = false; }
 }
 
-let syncTimeout;
-function scheduleCloudSync() {
-    clearTimeout(syncTimeout);
-    syncTimeout = setTimeout(async () => {
-        if (!db.sync.remoteUrl) return;
-        updateSyncStatus('syncing');
-        try {
-            await fetch(db.sync.remoteUrl, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    ...(db.sync.apiKey ? { 'Authorization': `Bearer ${db.sync.apiKey}` } : {})
-                },
-                body: JSON.stringify(db)
-            });
-            updateSyncStatus('synced');
-        } catch (e) {
-            updateSyncStatus('error');
-        }
-    }, 2000);
+function openSyncModal() {
+    const c = cloudCfg(), on = cloudOn(), sync = db.sync || {};
+    const inp = 'class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"';
+    modal(`
+        <div class="space-y-4">
+            <div><h3 class="text-base font-bold text-slate-900 dark:text-white">Sincronização e nuvem</h3>
+            <p class="text-xs text-slate-400">Entre abas o sistema já sincroniza sozinho. Para usar em vários aparelhos, conecte um banco Supabase seu, protegido por login.</p></div>
+            ${on ? `
+            <div class="p-4 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/30 space-y-2">
+                <div class="text-sm font-semibold text-emerald-800 dark:text-emerald-300">Conectado como ${e(c.email || '')}</div>
+                <div class="text-xs text-slate-500">Última sincronização: ${c.last ? dts(c.last) : 'ainda não'}</div>
+                <label class="flex items-center gap-2 text-xs"><input type="checkbox" id="sync-auto" ${sync.autoSync !== false ? 'checked' : ''} onchange="db.sync.autoSync=this.checked;save()"> Sincronizar automaticamente</label>
+                <div class="flex gap-2 pt-1">
+                    <button onclick="cloudSync(true)" class="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold">Sincronizar agora</button>
+                    <button onclick="cloudLogout()" class="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold">Desconectar</button>
+                </div>
+            </div>` : `
+            <div class="space-y-2.5">
+                <div><label class="block text-[11px] font-semibold text-slate-400 mb-1">URL do projeto Supabase</label><input id="cl-url" placeholder="https://xxxx.supabase.co" ${inp}></div>
+                <div><label class="block text-[11px] font-semibold text-slate-400 mb-1">Chave pública (anon public key)</label><input id="cl-key" ${inp}></div>
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div><label class="block text-[11px] font-semibold text-slate-400 mb-1">E-mail do usuário</label><input id="cl-mail" type="email" ${inp}></div>
+                    <div><label class="block text-[11px] font-semibold text-slate-400 mb-1">Senha do usuário</label><input id="cl-pass" type="password" ${inp}></div>
+                </div>
+                <div id="cl-err" class="text-xs text-rose-500 min-h-[14px]"></div>
+                <button onclick="cloudLogin()" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold">Entrar e conectar</button>
+            </div>`}
+            <details class="rounded-xl border border-slate-200 dark:border-slate-700 p-3 text-xs text-slate-600 dark:text-slate-300">
+                <summary class="font-semibold cursor-pointer">Como configurar o Supabase (uma vez)</summary>
+                <ol class="list-decimal pl-5 mt-2 space-y-1.5">
+                    <li>Crie um projeto gratuito em supabase.com.</li>
+                    <li>Em Authentication, crie um usuário seu (e-mail e senha) e depois desligue a opção de novos cadastros (Sign ups), para só você entrar.</li>
+                    <li>Em SQL Editor, cole e execute o script abaixo. Ele cria a tabela e liga a proteção por linha (RLS), então só o seu login lê e grava.</li>
+                    <li>Em Project Settings, API, copie a Project URL e a chave anon public e cole aqui. Nunca use a chave service_role.</li>
+                </ol>
+                <button onclick="copiarTxt(CLOUD_SQL,'Script copiado!')" class="mt-2 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 font-semibold">Copiar script SQL</button>
+            </details>
+            <div class="flex justify-end"><button onclick="fechar()" class="px-4 py-2 text-xs font-semibold rounded-xl bg-slate-100 dark:bg-slate-800">Fechar</button></div>
+        </div>
+    `, 'max-w-xl');
+}
+
+// ---------- Backups automáticos ----------
+const BK_KEY = 'imp_bk';
+function bkList() { try { return JSON.parse(lg(BK_KEY)) || []; } catch (x) { return []; } }
+function bkAuto(force) {
+    try {
+        if (!db || (!db.orders.length && !db.prods.length)) return;
+        let L = bkList();
+        if (!force && L[0] && Date.now() - L[0].t < 20 * 36e5) return;
+        L.unshift({ t: Date.now(), n: db.orders.length, d: JSON.stringify(db) });
+        L = L.slice(0, 7);
+        while (L.length && !ls(BK_KEY, JSON.stringify(L))) L.pop();
+    } catch (x) {}
+}
+function bkCard() {
+    const L = bkList(), dias = db.bk ? Math.floor((Date.now() - db.bk) / 864e5) : null;
+    const b = 'px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300';
+    return `<div class="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
+        <h3 class="text-base font-bold text-slate-900 dark:text-white">Backups automáticos</h3>
+        <p class="text-xs text-slate-500 dark:text-slate-400">O sistema guarda uma cópia por dia neste aparelho (as 7 últimas). ${dias === null ? 'Você ainda não baixou um arquivo de backup.' : `Último arquivo baixado há ${dias} dia(s).`}</p>
+        <div class="divide-y divide-slate-100 dark:divide-slate-800">${L.map((s, i) => `<div class="flex items-center justify-between py-2 text-xs"><span>${dts(s.t)} · ${s.n} pedidos</span><span class="flex gap-1.5"><button onclick="baixarSnap(${i})" class="${b}">Baixar</button><button onclick="restoreSnap(${i})" class="${b}">Restaurar</button></span></div>`).join('') || '<div class="py-2 text-xs text-slate-400">Nenhuma cópia ainda. A primeira é criada ao salvar dados.</div>'}</div>
+    </div>`;
+}
+function baixarSnap(i) {
+    const s = bkList()[i]; if (!s) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([s.d], { type: 'application/json' }));
+    a.download = `backup-grafica-${ld(new Date(s.t))}.json`; a.click();
+}
+function restoreSnap(i) {
+    const s = bkList()[i]; if (!s) return;
+    confirmar(`Restaurar a cópia de ${dts(s.t)}? Os dados atuais serão substituídos (uma cópia deles é guardada antes).`, () => {
+        bkAuto(true);
+        db = JSON.parse(s.d); norm(); save(); render();
+        showToast('Cópia restaurada.', 'success');
+    });
+}
+function lembreteBackup() {
+    if (!db.orders.length) return;
+    try { if (sessionStorage.getItem('imp_lb')) return; sessionStorage.setItem('imp_lb', '1'); } catch (x) {}
+    if (cloudOn() && cloudCfg().last && Date.now() - cloudCfg().last < 2 * 864e5) return;
+    const dias = db.bk ? Math.floor((Date.now() - db.bk) / 864e5) : null;
+    if (dias !== null && dias < 7) return;
+    modal(`<div class="space-y-3"><h3 class="text-base font-bold text-slate-900 dark:text-white">Hora de fazer backup</h3>
+        <p class="text-sm text-slate-500">${dias === null ? 'Você ainda não baixou nenhum backup.' : `Faz ${dias} dias que você não baixa um backup.`} Baixe o arquivo e guarde no Drive ou no WhatsApp.</p>
+        <div class="flex justify-end gap-2"><button onclick="fechar()" class="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300">Depois</button><button onclick="bkp();fechar()" class="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 rounded-xl">Baixar agora</button></div></div>`, 'max-w-sm');
+}
+
+// ==========================================
+// ESTOQUE AUTOMÁTICO
+// ==========================================
+function aplicarBaixa(o) {
+    const need = {};
+    (o.items || []).forEach(it => {
+        const p = db.prods.find(x => x.id === it.pid);
+        if (p && p.cons && p.cons.sid) need[p.cons.sid] = (need[p.cons.sid] || 0) + it.qty * p.cons.q;
+    });
+    o.est = [];
+    const faltas = [];
+    Object.entries(need).forEach(([sid, q]) => {
+        const s = db.stock.find(x => x.id === sid);
+        if (!s) return;
+        q = r2(q);
+        const use = Math.min(q, Math.max(0, s.qtd));
+        if (use < q - 0.005) faltas.push(`${s.nome} (faltaram ${r2(q - use)} ${s.un})`);
+        if (use > 0) { s.qtd = r2(s.qtd - use); mv(s, 'Saída', -use, `Pedido #${o.num}`); o.est.push({ sid, q: use }); }
+    });
+    if (faltas.length) showToast('Estoque insuficiente: ' + faltas.join(', '), 'error');
+}
+function estornarBaixa(o, motivo) {
+    (o.est || []).forEach(({ sid, q }) => {
+        const s = db.stock.find(x => x.id === sid);
+        if (!s) return;
+        s.qtd = r2(s.qtd + q);
+        mv(s, 'Entrada', q, `${motivo} do pedido #${o.num}`);
+    });
+    o.est = [];
+}
+
+// ==========================================
+// ORÇAMENTOS
+// ==========================================
+let orcFs = '', orcQ = '';
+const orcVencido = o => o.status === 'aberto' && o.val && o.val < hoje();
+const orcStatus = o => o.status === 'aprovado' ? 'Aprovado' : o.status === 'recusado' ? 'Recusado' : orcVencido(o) ? 'Vencido' : 'Aberto';
+
+function salvarOrcamento() {
+    const c = calc(cart);
+    if (!cart.items.length) return aviso('Adicione ao menos um item ao orçamento.');
+    if (cart.items.some(i => !(i.qty > 0))) return aviso('Verifique as quantidades de cada item (devem ser maiores que zero).');
+    db.quotes = db.quotes || [];
+    const old = cart.qid && db.quotes.find(x => x.id === cart.qid);
+    const v = new Date(); v.setDate(v.getDate() + (+(db.emp && db.emp.orcDias) || 7));
+    const rec_ = {
+        id: old ? old.id : uid(), num: old ? old.num : db.qseq++, date: old ? old.date : new Date().toISOString(), val: old ? old.val : ld(v),
+        cli: (cart.cli || '').trim(), obs: (cart.obs || '').trim(),
+        items: cart.items.map(({ pid, nome, un, qty, preco, dm, dv }) => ({ pid, nome, un, qty, preco, dm, dv })),
+        odt: cart.odt, odv: cart.odv, sub: r2(c.sub), desc: r2(c.desc), total: r2(c.total),
+        status: old ? old.status : 'aberto', orderId: old ? old.orderId : ''
+    };
+    if (old) db.quotes[db.quotes.indexOf(old)] = rec_; else db.quotes.push(rec_);
+    save(); newCart(); go('orc');
+    showToast(`Orçamento #${rec_.num} salvo`, 'success');
+    orcDoc(rec_.id);
+}
+function orcDoc(id) { docConfig = { id, t: 'o', pid: '', q: true, f: (docConfig && docConfig.f) || (db.emp && db.emp.fmt) || 'a4' }; dview(); }
+function editarOrc(id) {
+    const o = db.quotes.find(x => x.id === id); if (!o) return;
+    cart = JSON.parse(JSON.stringify({ id: null, qid: o.id, items: o.items, odt: o.odt, odv: o.odv, pay: 0, forma: 'Pix', cli: o.cli || '', obs: o.obs || '' }));
+    go('ped');
+}
+function converterOrc(id) {
+    const qt = db.quotes.find(x => x.id === id);
+    if (!qt || qt.status === 'aprovado') return;
+    confirmar(`Converter o orçamento #${qt.num} em pedido? Os preços do orçamento são mantidos.`, () => {
+        const o = { id: uid(), num: db.seq++, date: new Date().toISOString(), items: JSON.parse(JSON.stringify(qt.items)), odt: qt.odt, odv: qt.odv, cli: qt.cli || '', obs: qt.obs || '', sub: qt.sub, desc: qt.desc, total: qt.total, pays: [], qnum: qt.num };
+        aplicarBaixa(o);
+        db.orders.push(o); qt.status = 'aprovado'; qt.orderId = o.id;
+        save(); renderOrcamentos();
+        showToast(`Pedido #${o.num} criado a partir do orçamento #${qt.num}`, 'success');
+        recibo(o.id);
+    });
+}
+function recusarOrc(id) { const q2 = db.quotes.find(x => x.id === id); if (q2) { q2.status = 'recusado'; save(); renderOrcamentos(); } }
+function delOrc(id) { confirmar('Excluir este orçamento?', () => { db.quotes = db.quotes.filter(x => x.id !== id); save(); renderOrcamentos(); }); }
+function duplicar(id) {
+    const o = db.orders.find(x => x.id === id); if (!o) return;
+    cart = JSON.parse(JSON.stringify({ id: null, items: o.items, odt: o.odt, odv: o.odv, pay: 0, forma: 'Pix', cli: o.cli || '', obs: o.obs || '' }));
+    go('ped'); showToast('Pedido copiado para o balcão. Ajuste e salve.', 'info');
+}
+function orcRows() {
+    const b = 'px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-300';
+    const cor = { Aberto: 'bg-indigo-100 text-indigo-700', Aprovado: 'bg-emerald-100 text-emerald-700', Recusado: 'bg-slate-200 text-slate-600', Vencido: 'bg-amber-100 text-amber-700' };
+    const L = (db.quotes || []).filter(o => (!orcFs || orcStatus(o) === orcFs) && (!orcQ || (`#${o.num} ${sit(o)} ${o.cli || ''} ${o.obs || ''}`).toLowerCase().includes(orcQ.toLowerCase()))).sort((a, b) => b.num - a.num);
+    return L.map(o => { const s = orcStatus(o); return `<tr class="border-b border-slate-100 dark:border-slate-800">
+        <td class="py-3 font-mono font-bold">#${o.num}<div class="text-[11px] font-sans font-normal text-slate-400">${dts(o.date).slice(0, 10)}</div></td>
+        <td class="py-3">${o.cli ? `<b>${e(o.cli)}</b><br>` : ''}<span class="text-xs text-slate-500">${e(sit(o).slice(0, 70))}</span></td>
+        <td class="py-3 font-mono font-bold">${brl(o.total)}</td>
+        <td class="py-3 text-xs">${o.val ? dtp(o.val) : '-'}</td>
+        <td class="py-3"><span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${cor[s]}">${s}</span></td>
+        <td class="py-3 text-right"><div class="flex flex-wrap justify-end gap-1">
+            <button onclick="orcDoc('${o.id}')" class="${b}">Enviar / Ver</button>
+            ${o.status !== 'aprovado' ? `<button onclick="converterOrc('${o.id}')" class="${b} !bg-emerald-600 !text-white !border-emerald-600">Virar pedido</button><button onclick="editarOrc('${o.id}')" class="${b}">Editar</button>` : `<button onclick="recibo('${o.orderId}')" class="${b}">Ver pedido</button>`}
+            ${o.status === 'aberto' ? `<button onclick="recusarOrc('${o.id}')" class="${b}">Recusado</button>` : ''}
+            <button onclick="delOrc('${o.id}')" class="${b} !text-rose-500">×</button></div></td></tr>`; }).join('') || '<tr><td colspan="6" class="py-8 text-center text-slate-400">Nenhum orçamento. Monte um no PDV e use o botão Orçamento.</td></tr>';
+}
+function renderOrcamentos() {
+    $('#main-content').innerHTML = `<div class="space-y-5">
+        <div class="flex items-center justify-between gap-3 flex-wrap"><div><h2 class="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">Orçamentos</h2>
+        <p class="text-sm text-slate-500 dark:text-slate-400">Envie o valor ao cliente e transforme em pedido quando ele aprovar.</p></div>
+        <button onclick="newCart();go('ped')" class="px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold">Novo orçamento</button></div>
+        <div class="flex gap-2 flex-wrap"><input placeholder="Pesquisar" value="${e(orcQ)}" oninput="orcQ=this.value;$('#orc-body').innerHTML=orcRows()" class="px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+        <select onchange="orcFs=this.value;$('#orc-body').innerHTML=orcRows()" class="px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">${['', 'Aberto', 'Vencido', 'Aprovado', 'Recusado'].map(s => `<option value="${s}" ${orcFs === s ? 'selected' : ''}>${s || 'Todos'}</option>`).join('')}</select></div>
+        <div class="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto"><table class="w-full text-sm text-left"><thead><tr class="text-xs text-slate-400 uppercase"><th class="pb-2">Nº</th><th class="pb-2">Cliente / itens</th><th class="pb-2">Total</th><th class="pb-2">Validade</th><th class="pb-2">Situação</th><th></th></tr></thead><tbody id="orc-body">${orcRows()}</tbody></table></div></div>`;
+}
+
+// ==========================================
+// ATALHOS DO PDV
+// ==========================================
+function topProds() {
+    const c = {};
+    db.orders.forEach(o => (o.items || []).forEach(i => { c[i.pid] = (c[i.pid] || 0) + 1; }));
+    return db.prods.filter(p => p.ativo).sort((a, b) => (c[b.id] || 0) - (c[a.id] || 0)).slice(0, 8);
+}
+function addQuick(id) {
+    const p = db.prods.find(x => x.id === id); if (!p) return;
+    const ex = cart.items.find(i => i.pid === p.id && i.preco === p.preco);
+    if (ex) ex.qty += 1; else cart.items.push({ pid: p.id, nome: p.nome, un: p.un, qty: 1, preco: p.preco, dm: 'p', dv: 0 });
+    renderPedido();
 }
 
 // ==========================================
@@ -3381,7 +3668,8 @@ const TP = {
     s: 'Comprovante de Pedido',
     p: 'Comprovante de Pagamento',
     q: 'Recibo de Quitação Integral',
-    c: 'Demonstrativo de Cobrança'
+    c: 'Demonstrativo de Cobrança',
+    o: 'Orçamento'
 };
 
 let docConfig = { id: '', t: 's', pid: '' };
@@ -3392,7 +3680,7 @@ function recibo(id, t = 's', pid = '') {
 }
 
 function dget() {
-    const o = db.orders.find(x => x.id === docConfig.id);
+    const o = docConfig.q ? db.quotes.find(x => x.id === docConfig.id) : db.orders.find(x => x.id === docConfig.id);
     const p = (o.pays || []).find(x => x.id === docConfig.pid) || (o.pays && o.pays[o.pays.length - 1]);
     return [o, docConfig.t, p];
 }
@@ -3465,7 +3753,6 @@ const RC_CSS = `<style>
 .rc h4{margin:14px 0 0;font-size:12px;font-weight:700;text-transform:uppercase}
 .rc .px{margin-top:12px;padding:8px 10px;border:1px solid #000;font-size:12px}
 .rc .px code{display:block;word-break:break-all;font:10px/1.3 'Courier New',monospace;margin-top:4px;user-select:all}
-.rc .sg{display:flex;gap:30px;margin-top:40px}.rc .sg div{flex:1;border-top:1px solid #000;text-align:center;font-size:11px;padding-top:3px}
 .rc .ft{margin-top:16px;padding-top:8px;border-top:1px solid #000;font-size:11px;color:#444;text-align:center}
 .rc.t{max-width:302px;padding:8px;font:12px/1.35 'Courier New',monospace}
 .rc.t .c{text-align:center}.rc.t hr{border:0;border-top:1px dashed #000;margin:6px 0}.rc.t .l{display:flex;justify-content:space-between;gap:6px}.rc.t .px{border:0;padding:0}.rc.t .px code{font-size:9px}
@@ -3491,14 +3778,15 @@ function docHtml(o, t, p, f) {
             <div class="l"><span>Subtotal</span><span>${brl(o.sub)}</span></div>
             ${o.desc > 0 ? `<div class="l"><span>Desconto</span><span>-${brl(o.desc)}</span></div>` : ''}
             <div class="l"><b>TOTAL</b><b>${brl(o.total)}</b></div>
-            <div class="l"><span>Pago</span><span>${brl(rec(o))}</span></div>
-            <div class="l"><b>Saldo</b><b>${brl(rs)}</b></div>
+            ${t === 'o' ? '' : `<div class="l"><span>Pago</span><span>${brl(rec(o))}</span></div><div class="l"><b>Saldo</b><b>${brl(rs)}</b></div>`}
             ${t === 'p' && p ? `<hr><div>Pgto: ${brl(p.valor)} em ${dtp(p.date)} (${e(p.forma)})</div>` : ''}
-            ${rs > 0 && emp.pix ? `<hr><div class="px"><b>PIX:</b> ${e(emp.pix)}${payload ? '<code>' + payload + '</code>' : ''}</div>` : ''}
+            ${t !== 'o' && rs > 0 && emp.pix ? `<hr><div class="px"><b>PIX:</b> ${e(emp.pix)}${payload ? '<code>' + payload + '</code>' : ''}</div>` : ''}
             <hr><div class="c">${emp.msg ? e(emp.msg) + '<br>' : ''}Cód. ${code}<br>Documento sem valor fiscal</div></div>`;
     }
 
-    const banner = t === 'p' && p
+    const banner = t === 'o'
+        ? `<div class="bn">Orçamento válido até ${o.val ? dtp(o.val) : '-'}. Valores sujeitos à confirmação do pedido.</div>`
+        : t === 'p' && p
         ? `<div class="bn">Pagamento recebido: ${brl(p.valor)} em ${dtp(p.date)} (${e(p.forma)})${p.obs ? '. ' + e(p.obs) : ''}</div>`
         : t === 'q'
             ? `<div class="bn">Pedido quitado integralmente${pays.length ? ' em ' + dtp(pays[pays.length - 1].date) : ''}.</div>`
@@ -3513,7 +3801,7 @@ function docHtml(o, t, p, f) {
         </div>
         <div class="gr">
             <div><b>Cliente:</b> ${o.cli ? e(o.cli) : '-'}</div>
-            <div><b>Situação:</b> ${t === 'q' ? 'Quitado' : SL[st]}</div>
+            <div>${t === 'o' ? `<b>Válido até:</b> ${o.val ? dtp(o.val) : '-'}` : `<b>Situação:</b> ${t === 'q' ? 'Quitado' : SL[st]}`}</div>
             ${o.obs ? `<div style="grid-column:1/-1"><b>Observação:</b> ${e(o.obs)}</div>` : ''}
         </div>
         ${banner}
@@ -3523,13 +3811,11 @@ function docHtml(o, t, p, f) {
             <div><span>Subtotal</span><span>${brl(o.sub)}</span></div>
             ${o.desc > 0 ? `<div><span>Descontos</span><span>-${brl(o.desc)}</span></div>` : ''}
             <div class="tot"><span>Total</span><span>${brl(o.total)}</span></div>
-            <div><span>Pago</span><span>${brl(rec(o))}</span></div>
-            <div class="sd"><span>Saldo</span><span>${brl(rs)}</span></div>
+            ${t === 'o' ? '' : `<div><span>Pago</span><span>${brl(rec(o))}</span></div><div class="sd"><span>Saldo</span><span>${brl(rs)}</span></div>`}
         </div>
         ${pays.length ? `<h4>Pagamentos recebidos</h4><table><tr><th>Data</th><th>Forma</th><th>Obs.</th><th class="r">Valor</th></tr>
             ${pays.map(x => `<tr><td>${dtp(x.date)}</td><td>${e(x.forma)}</td><td>${e(x.obs || '')}</td><td class="r">${brl(x.valor)}</td></tr>`).join('')}</table>` : ''}
         ${rs > 0 && emp.pix && (t === 'c' || t === 's') ? `<div class="px"><b>Pagamento por Pix</b> (${brl(rs)})<br>Chave: ${e(emp.pix)}${payload ? `<br>Copia e cola:<code>${payload}</code>` : ''}</div>` : ''}
-        ${t === 'p' || t === 'q' ? '<div class="sg"><div>Recebido por</div><div>Cliente</div></div>' : ''}
         <div class="ft">${emp.msg ? e(emp.msg) + '<br>' : ''}Documento sem valor fiscal | Código ${code}</div>
     </div>`;
 }
@@ -3539,15 +3825,17 @@ function docTxt(o, t, p) {
     const rs = Math.max(0, r2(o.total - rec(o)));
     const L = [`*${emp.nome || 'Gráfica Rápida'}*`, `${TP[t]} nº ${o.num}`, dts(o.date)];
     if (o.cli) L.push(`Cliente: ${o.cli}`);
+    if (t === 'o') L.push(`Válido até ${o.val ? dtp(o.val) : '-'}`);
     if (o.obs) L.push(`Obs.: ${o.obs}`);
     L.push('');
     (o.items || []).forEach(it => L.push(`${it.qty}x ${it.nome}: ${brl(it.qty * it.preco - itDisc(it))}`));
     L.push('');
     if (o.desc > 0) L.push(`Desconto: -${brl(o.desc)}`);
-    L.push(`Total: ${brl(o.total)}`, `Pago: ${brl(rec(o))}`, `Saldo: ${brl(rs)}`);
+    if (t === 'o') L.push(`Total: ${brl(o.total)}`);
+    else L.push(`Total: ${brl(o.total)}`, `Pago: ${brl(rec(o))}`, `Saldo: ${brl(rs)}`);
     if (t === 'p' && p) L.push('', `Pagamento de ${brl(p.valor)} em ${dtp(p.date)} (${p.forma})`);
     if (t === 'q') L.push('', 'Pedido quitado.');
-    if (rs > 0 && emp.pix) {
+    if (t !== 'o' && rs > 0 && emp.pix) {
         L.push('', `Pix: ${emp.pix}`);
         const pl = docPix(o);
         if (pl) L.push('Pix copia e cola:', pl);
@@ -3560,10 +3848,9 @@ function docTxt(o, t, p) {
 function dview() {
     const [o, t, p] = dget();
     const rs = Math.max(0, r2(o.total - rec(o)));
-    const types = ['s'];
-    if ((o.pays || []).length > 0) types.push('p');
-    types.push(rs <= 0.005 ? 'q' : 'c');
-    if (!types.includes(docConfig.t)) docConfig.t = 's';
+    const types = docConfig.q ? ['o'] : ['s'];
+    if (!docConfig.q) { if ((o.pays || []).length > 0) types.push('p'); types.push(rs <= 0.005 ? 'q' : 'c'); }
+    if (!types.includes(docConfig.t)) docConfig.t = types[0];
     const tel = (db.cliTel || {})[(o.cli || '').trim().toLowerCase()] || '';
     const btn = (on, label, act) => `<button onclick="${act}" class="px-2.5 py-1 text-xs rounded-lg font-semibold transition ${on ? 'bg-indigo-600 text-white shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'}">${label}</button>`;
     modal(`
@@ -3582,8 +3869,10 @@ function dview() {
             <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <button onclick="fechar()" class="px-3.5 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800">Fechar</button>
                 <button onclick="copiarComprovanteTexto()" class="px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300">Copiar texto</button>
-                ${docPix(o) ? `<button onclick="copiarPixRecibo()" class="px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300">Copiar Pix</button>` : ''}
-                <button onclick="baixarRecibo()" class="px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300">Baixar arquivo</button>
+                ${t !== 'o' && docPix(o) ? `<button onclick="copiarPixRecibo()" class="px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300">Copiar Pix</button>` : ''}
+                <select onchange="baixarRecibo(this.value);this.selectedIndex=0" class="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300">
+                    <option value="">Baixar...</option><option value="png">Imagem PNG</option><option value="jpg">Imagem JPG</option><option value="copy">Copiar imagem</option><option value="html">Página HTML</option><option value="txt">Texto (.txt)</option>
+                </select>
                 ${navigator.share ? `<button onclick="compartilharRecibo()" class="px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300">Compartilhar</button>` : ''}
                 <button onclick="enviarWhatsAppRecibo()" class="px-3.5 py-2 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs">WhatsApp</button>
                 <button onclick="imprimirRecibo()" class="px-4 py-2 text-xs font-semibold rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs">Imprimir / PDF</button>
@@ -3598,18 +3887,65 @@ function copiarTxt(txt, msg) {
 }
 function copiarComprovanteTexto() { const [o, t, p] = dget(); copiarTxt(docTxt(o, t, p), 'Comprovante copiado!'); }
 function copiarPixRecibo() { const [o] = dget(); copiarTxt(docPix(o), 'Pix copia e cola copiado!'); }
-function compartilharRecibo() {
+function reciboSvg() {
     const [o, t, p] = dget();
-    navigator.share({ title: `${TP[t]} #${o.num}`, text: docTxt(o, t, p) }).catch(() => {});
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;left:-99999px;top:0;background:#fff;width:' + (docConfig.f === 't80' ? 330 : 820) + 'px';
+    host.innerHTML = docHtml(o, t, p, docConfig.f);
+    document.body.appendChild(host);
+    const r = host.querySelector('.rc').getBoundingClientRect();
+    const w = Math.round(r.width) || 820, h = Math.round(r.height) || 1000;
+    host.style.cssText = 'background:#fff;width:' + w + 'px';
+    const xml = new XMLSerializer().serializeToString(host);
+    host.remove();
+    return { w, h, svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><foreignObject width="100%" height="100%">${xml}</foreignObject></svg>` };
 }
-function baixarRecibo() {
-    const [o, t, p] = dget();
-    const page = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + e(TP[t]) + ' #' + o.num + '</title><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;600;800&display=swap" rel="stylesheet"></head><body style="margin:0;padding:16px;background:#f3f4f6">' + docHtml(o, t, p, docConfig.f) + '</body></html>';
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([page], { type: 'text/html;charset=utf-8' }));
-    a.download = `comprovante-pedido-${o.num}.html`;
-    a.click();
-    showToast('Arquivo baixado. Abra e use Imprimir > Salvar como PDF.', 'success');
+function reciboImagem(mime) {
+    return new Promise((resolve, reject) => {
+        const { w, h, svg } = reciboSvg(), sc = 2, img = new Image();
+        img.onload = () => {
+            const c = document.createElement('canvas');
+            c.width = w * sc; c.height = h * sc;
+            const x = c.getContext('2d');
+            x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+            x.scale(sc, sc); x.drawImage(img, 0, 0);
+            c.toBlob(b => b ? resolve(b) : reject(new Error('blob')), mime, 0.95);
+        };
+        img.onerror = () => reject(new Error('img'));
+        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    });
+}
+async function compartilharRecibo() {
+    const [o, t, p] = dget(), titulo = `${TP[t]} #${o.num}`;
+    try {
+        const f = new File([await reciboImagem('image/png')], `${docConfig.q ? 'orcamento' : 'comprovante-pedido'}-${o.num}.png`, { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: titulo, text: docTxt(o, t, p) }); return; }
+    } catch (x) { if (x && x.name === 'AbortError') return; }
+    navigator.share({ title: titulo, text: docTxt(o, t, p) }).catch(() => {});
+}
+async function baixarRecibo(fmt) {
+    if (!fmt) return;
+    const [o, t, p] = dget(), nome = `${docConfig.q ? 'orcamento' : 'comprovante-pedido'}-${o.num}`;
+    const salvar = (blob, ext) => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = nome + '.' + ext; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        showToast('Arquivo baixado!', 'success');
+    };
+    try {
+        if (fmt === 'png') salvar(await reciboImagem('image/png'), 'png');
+        else if (fmt === 'jpg') salvar(await reciboImagem('image/jpeg'), 'jpg');
+        else if (fmt === 'copy') {
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': reciboImagem('image/png') })]);
+            showToast('Imagem copiada! Cole na conversa.', 'success');
+        } else if (fmt === 'txt') salvar(new Blob([docTxt(o, t, p)], { type: 'text/plain;charset=utf-8' }), 'txt');
+        else {
+            const page = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + e(TP[t]) + ' #' + o.num + '</title></head><body style="margin:0;padding:16px;background:#f3f4f6">' + docHtml(o, t, p, docConfig.f) + '</body></html>';
+            salvar(new Blob([page], { type: 'text/html;charset=utf-8' }), 'html');
+        }
+    } catch (x) {
+        showToast('Este navegador não conseguiu gerar a imagem. Use Imprimir / PDF.', 'error');
+    }
 }
 function imprimirRecibo() {
     const [o, t, p] = dget();
@@ -3687,6 +4023,10 @@ window.addEventListener('keydown', (e) => {
         e.preventDefault();
         go('ped');
     }
+    if (cur === 'ped' && (e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        salvarPedido();
+    }
 });
 
 // Inicialização
@@ -3697,6 +4037,11 @@ try {
 } catch (x) {}
 
 render();
+setTimeout(lembreteBackup, 3500);
+bkAuto();
+setTimeout(() => cloudSync(false), 1500);
+setInterval(() => { if (!document.hidden) cloudSync(false); }, 60000);
+window.addEventListener('focus', () => cloudSync(false));
 </script>
 </body>
 </html>

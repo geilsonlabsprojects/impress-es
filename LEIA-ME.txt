@@ -1,6 +1,20 @@
-Controle de Impressões
+PrintFlow Pro
 
-Como usar: abra o arquivo index.html no navegador (duplo clique).
-Senha administrativa inicial: 3452 (troque em Configurações).
+Uso: abra o index.html no navegador (ou publique no GitHub Pages).
+Senha administrativa inicial: 3452 (troque em Configuracoes).
 
-Os dados ficam salvos no navegador deste aparelho. Use Configurações > Gerar backup com frequência.
+SINCRONIZAR COM VARIOS APARELHOS (opcional, Supabase)
+1. Crie um projeto gratuito em supabase.com.
+2. Authentication > Users: crie um usuario seu (e-mail e senha).
+   Depois, em Authentication > Sign In / Providers, desligue "Allow new users to sign up".
+3. SQL Editor: cole e execute o conteudo de supabase-nuvem.sql (liga a protecao RLS).
+4. Project Settings > API: copie a Project URL e a chave "anon public".
+   NUNCA use a chave service_role.
+5. No sistema: Configurar Sincronizacao > cole URL, chave, e-mail e senha > Entrar e conectar.
+
+Os dados ficam protegidos por login: sem o e-mail e a senha, a chave publica nao le nada.
+Repita o passo 5 em cada aparelho.
+
+BACKUPS
+- O sistema guarda uma copia por dia neste aparelho (as 7 ultimas), em Configuracoes.
+- Avisa quando faz mais de 7 dias sem baixar um arquivo de backup.
