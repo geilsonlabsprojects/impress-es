@@ -3445,39 +3445,31 @@ function docPix(o) {
 }
 
 const RC_CSS = `<style>
-.rc{--ac:#4f46e5;font:13px/1.45 'Plus Jakarta Sans',system-ui,sans-serif;color:#111827;background:#fff;max-width:760px;margin:0 auto;padding:26px 28px;position:relative;box-sizing:border-box;overflow:hidden}
+.rc{font:13px/1.4 Arial,Helvetica,sans-serif;color:#000;background:#fff;max-width:760px;margin:0 auto;padding:28px 30px;box-sizing:border-box}
 .rc *{box-sizing:border-box}
-.rc .hd{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;padding-bottom:14px;border-bottom:3px solid var(--ac)}
-.rc .lg{max-height:56px;max-width:150px;margin-bottom:6px;display:block}
-.rc h1{font-size:19px;margin:0;font-weight:800;letter-spacing:-.3px}
-.rc .sm{color:#6b7280;font-size:11.5px}
-.rc .tt{text-align:right}.rc .ty{font-size:14px;font-weight:800;color:var(--ac);text-transform:uppercase;letter-spacing:.4px}
-.rc .no{font:600 22px 'JetBrains Mono',monospace;margin-top:2px}
-.rc .st{display:inline-block;margin-top:6px;padding:3px 12px;border-radius:99px;font-size:11px;font-weight:800;letter-spacing:.6px;color:#fff}
-.rc .st.ok{background:#16a34a}.rc .st.pa{background:#d97706}.rc .st.pe{background:#dc2626}
-.rc .gr{display:grid;grid-template-columns:repeat(2,1fr);gap:8px 20px;padding:14px 0;border-bottom:1px solid #e5e7eb}
-.rc .gr b{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:#9ca3af;font-weight:700}
-.rc .bn{margin:12px 0 0;padding:10px 14px;border-radius:10px;font-weight:700}
-.rc .bn.g{background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0}.rc .bn.b{background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe}
-.rc table{width:100%;border-collapse:collapse;margin-top:12px}
-.rc th{font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:#6b7280;text-align:left;padding:6px 8px;background:#f3f4f6}
-.rc td{padding:7px 8px;border-bottom:1px solid #f0f1f3;vertical-align:top}
-.rc .r{text-align:right}.rc .m{font-family:'JetBrains Mono',monospace}
-.rc .tl{margin:14px 0 0 auto;width:min(310px,100%)}
-.rc .tl div{display:flex;justify-content:space-between;padding:3px 0}
-.rc .tl .tot{font-size:16px;font-weight:800;border-top:2px solid #111827;margin-top:4px;padding-top:7px}
-.rc .tl .sd{background:#fef2f2;color:#b91c1c;font-weight:800;padding:6px 8px;border-radius:8px;margin-top:6px}
-.rc .tl .sd.z{background:#ecfdf5;color:#065f46}
-.rc .pb{height:8px;background:#e5e7eb;border-radius:99px;overflow:hidden;margin:14px 0 4px}.rc .pb i{display:block;height:100%;background:linear-gradient(90deg,#4f46e5,#16a34a)}
-.rc h4{margin:16px 0 0;font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:#6b7280}
-.rc .px{margin-top:14px;padding:12px;border:1.5px dashed var(--ac);border-radius:12px;background:#f8f9ff}
-.rc .px code{display:block;word-break:break-all;font:10px/1.35 'JetBrains Mono',monospace;color:#374151;margin-top:6px;user-select:all}
-.rc .sg{display:flex;gap:30px;margin-top:40px}.rc .sg div{flex:1;border-top:1px solid #111827;text-align:center;font-size:10.5px;color:#6b7280;padding-top:4px}
-.rc .ft{margin-top:18px;padding-top:10px;border-top:1px solid #e5e7eb;text-align:center;color:#6b7280;font-size:11px}
-.rc .wm{position:absolute;top:44%;left:50%;transform:translate(-50%,-50%) rotate(-24deg);font-size:88px;font-weight:900;letter-spacing:6px;opacity:.06;pointer-events:none;white-space:nowrap}
-.rc.t{max-width:302px;padding:8px;font:12px/1.35 'JetBrains Mono',monospace}
-.rc.t .c{text-align:center}.rc.t hr{border:0;border-top:1px dashed #000;margin:6px 0}.rc.t .l{display:flex;justify-content:space-between;gap:6px}.rc.t .px code{font-size:9px}
-@media print{.rc{padding:0;max-width:none}.rc.t{max-width:none}.rc,.rc *{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+.rc .hd{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;padding-bottom:10px;border-bottom:2px solid #000}
+.rc .lg{max-height:54px;max-width:150px;display:block;margin-bottom:6px}
+.rc h1{font-size:18px;margin:0;font-weight:700;text-transform:uppercase}
+.rc .sm{font-size:11.5px;color:#444}
+.rc .tt{text-align:right}.rc .ty{font-size:14px;font-weight:700;text-transform:uppercase}
+.rc .gr{display:grid;grid-template-columns:repeat(2,1fr);gap:4px 20px;padding:10px 0;border-bottom:1px solid #000;font-size:12px}
+.rc .bn{margin:10px 0 0;padding:8px 10px;border:1px solid #000;font-size:12px}
+.rc table{width:100%;border-collapse:collapse;margin-top:10px;font-size:12px}
+.rc th{text-align:left;padding:5px 6px;border-top:1px solid #000;border-bottom:1px solid #000;font-weight:700}
+.rc td{padding:5px 6px;border-bottom:1px solid #ccc;vertical-align:top}
+.rc .r{text-align:right}
+.rc .tl{margin:10px 0 0 auto;width:min(290px,100%);font-size:12.5px}
+.rc .tl div{display:flex;justify-content:space-between;padding:2px 0}
+.rc .tl .tot{font-weight:700;font-size:14px;border-top:1px solid #000;margin-top:3px;padding-top:5px}
+.rc .tl .sd{font-weight:700}
+.rc h4{margin:14px 0 0;font-size:12px;font-weight:700;text-transform:uppercase}
+.rc .px{margin-top:12px;padding:8px 10px;border:1px solid #000;font-size:12px}
+.rc .px code{display:block;word-break:break-all;font:10px/1.3 'Courier New',monospace;margin-top:4px;user-select:all}
+.rc .sg{display:flex;gap:30px;margin-top:40px}.rc .sg div{flex:1;border-top:1px solid #000;text-align:center;font-size:11px;padding-top:3px}
+.rc .ft{margin-top:16px;padding-top:8px;border-top:1px solid #000;font-size:11px;color:#444;text-align:center}
+.rc.t{max-width:302px;padding:8px;font:12px/1.35 'Courier New',monospace}
+.rc.t .c{text-align:center}.rc.t hr{border:0;border-top:1px dashed #000;margin:6px 0}.rc.t .l{display:flex;justify-content:space-between;gap:6px}.rc.t .px{border:0;padding:0}.rc.t .px code{font-size:9px}
+@media print{.rc{padding:0;max-width:none}.rc.t{max-width:none}}
 </style>`;
 
 function docHtml(o, t, p, f) {
@@ -3507,66 +3499,61 @@ function docHtml(o, t, p, f) {
     }
 
     const banner = t === 'p' && p
-        ? `<div class="bn g">Pagamento recebido: ${brl(p.valor)} em ${dtp(p.date)} · ${e(p.forma)}${p.obs ? ' — ' + e(p.obs) : ''}</div>`
+        ? `<div class="bn">Pagamento recebido: ${brl(p.valor)} em ${dtp(p.date)} (${e(p.forma)})${p.obs ? '. ' + e(p.obs) : ''}</div>`
         : t === 'q'
-            ? `<div class="bn g">✓ Declaramos que o pedido nº ${o.num} foi quitado integralmente${pays.length ? ' em ' + dtp(pays[pays.length - 1].date) : ''}.</div>`
+            ? `<div class="bn">Pedido quitado integralmente${pays.length ? ' em ' + dtp(pays[pays.length - 1].date) : ''}.</div>`
             : t === 'c'
-                ? `<div class="bn b">Saldo em aberto de ${brl(rs)}. Pague pelo Pix abaixo ou combine a melhor forma conosco.</div>` : '';
+                ? `<div class="bn">Saldo em aberto: ${brl(rs)}</div>` : '';
 
     return RC_CSS + `<div class="rc">
-        <div class="wm">${st === 'Pago' ? 'PAGO' : st === 'Parcial' ? 'PARCIAL' : 'PENDENTE'}</div>
         <div class="hd">
             <div>${emp.logo ? `<img class="lg" src="${emp.logo}" alt="">` : ''}<h1>${e(emp.nome || 'Gráfica Rápida')}</h1>
-                <div class="sm">${[emp.doc, emp.tel, emp.end].filter(Boolean).map(x => e(x)).join(' · ')}</div></div>
-            <div class="tt"><div class="ty">${e(TP[t])}</div><div class="no">Nº ${String(o.num).padStart(4, '0')}</div>
-                <span class="st ${sc}">${t === 'q' ? 'QUITADO' : SL[st].toUpperCase()}</span></div>
+                <div class="sm">${[emp.doc, emp.tel, emp.end].filter(Boolean).map(x => e(x)).join(' | ')}</div></div>
+            <div class="tt"><div class="ty">${e(TP[t])}</div><div>Nº ${String(o.num).padStart(4, '0')}</div><div class="sm">${dts(o.date)}</div></div>
         </div>
         <div class="gr">
-            <div><b>Cliente</b>${o.cli ? e(o.cli) : '—'}</div>
-            <div><b>Data do pedido</b>${dts(o.date)}</div>
-            <div><b>Código de verificação</b><span class="m">${code}</span></div>
-            <div><b>Emitido em</b>${dts(new Date())}</div>
-            ${o.obs ? `<div style="grid-column:1/-1"><b>Observação</b>${e(o.obs)}</div>` : ''}
+            <div><b>Cliente:</b> ${o.cli ? e(o.cli) : '-'}</div>
+            <div><b>Situação:</b> ${t === 'q' ? 'Quitado' : SL[st]}</div>
+            ${o.obs ? `<div style="grid-column:1/-1"><b>Observação:</b> ${e(o.obs)}</div>` : ''}
         </div>
         ${banner}
-        <table><tr><th>#</th><th>Descrição</th><th class="r">Qtd</th><th class="r">Unit.</th><th class="r">Desc.</th><th class="r">Total</th></tr>
-        ${items.map((it, i) => `<tr><td class="m">${i + 1}</td><td>${e(it.nome)}</td><td class="r m">${it.qty}${it.un ? ' ' + e(it.un) : ''}</td><td class="r m">${brl(it.preco)}</td><td class="r m">${itDisc(it) > 0 ? '-' + brl(itDisc(it)) : '—'}</td><td class="r m"><b>${brl(it.qty * it.preco - itDisc(it))}</b></td></tr>`).join('')}</table>
+        <table><tr><th>Descrição</th><th class="r">Qtd</th><th class="r">Unit.</th><th class="r">Desc.</th><th class="r">Total</th></tr>
+        ${items.map(it => `<tr><td>${e(it.nome)}</td><td class="r">${it.qty}${it.un ? ' ' + e(it.un) : ''}</td><td class="r">${brl(it.preco)}</td><td class="r">${itDisc(it) > 0 ? '-' + brl(itDisc(it)) : ''}</td><td class="r">${brl(it.qty * it.preco - itDisc(it))}</td></tr>`).join('')}</table>
         <div class="tl">
-            <div><span>Subtotal</span><span class="m">${brl(o.sub)}</span></div>
-            ${o.desc > 0 ? `<div style="color:#dc2626"><span>Descontos</span><span class="m">-${brl(o.desc)}</span></div>` : ''}
-            <div class="tot"><span>Total</span><span class="m">${brl(o.total)}</span></div>
-            <div style="color:#16a34a"><span>Total pago</span><span class="m">${brl(rec(o))}</span></div>
-            <div class="sd ${rs > 0 ? '' : 'z'}"><span>${rs > 0 ? 'Saldo a pagar' : 'Sem saldo pendente'}</span><span class="m">${brl(rs)}</span></div>
+            <div><span>Subtotal</span><span>${brl(o.sub)}</span></div>
+            ${o.desc > 0 ? `<div><span>Descontos</span><span>-${brl(o.desc)}</span></div>` : ''}
+            <div class="tot"><span>Total</span><span>${brl(o.total)}</span></div>
+            <div><span>Pago</span><span>${brl(rec(o))}</span></div>
+            <div class="sd"><span>Saldo</span><span>${brl(rs)}</span></div>
         </div>
-        <div class="pb"><i style="width:${pct}%"></i></div><div class="sm">${pct}% do pedido pago</div>
-        ${pays.length ? `<h4>Histórico de pagamentos</h4><table><tr><th>Data</th><th>Forma</th><th>Obs.</th><th class="r">Valor</th></tr>
-            ${pays.map(x => `<tr${p && x.id === p.id && t === 'p' ? ' style="background:#ecfdf5"' : ''}><td>${dtp(x.date)}</td><td>${e(x.forma)}</td><td>${e(x.obs || '')}</td><td class="r m">${brl(x.valor)}</td></tr>`).join('')}</table>` : ''}
-        ${rs > 0 && emp.pix && (t === 'c' || t === 's') ? `<div class="px"><b>Pague com Pix</b> · ${brl(rs)}<div class="sm">Chave: <b style="color:#111827">${e(emp.pix)}</b></div>${payload ? `<div class="sm" style="margin-top:6px">Pix copia e cola:</div><code>${payload}</code>` : ''}</div>` : ''}
-        ${t === 'p' || t === 'q' ? '<div class="sg"><div>Assinatura de quem recebeu</div><div>Assinatura do cliente</div></div>' : ''}
-        <div class="ft">${emp.msg ? e(emp.msg) + '<br>' : ''}Documento sem valor fiscal · Código ${code}</div>
+        ${pays.length ? `<h4>Pagamentos recebidos</h4><table><tr><th>Data</th><th>Forma</th><th>Obs.</th><th class="r">Valor</th></tr>
+            ${pays.map(x => `<tr><td>${dtp(x.date)}</td><td>${e(x.forma)}</td><td>${e(x.obs || '')}</td><td class="r">${brl(x.valor)}</td></tr>`).join('')}</table>` : ''}
+        ${rs > 0 && emp.pix && (t === 'c' || t === 's') ? `<div class="px"><b>Pagamento por Pix</b> (${brl(rs)})<br>Chave: ${e(emp.pix)}${payload ? `<br>Copia e cola:<code>${payload}</code>` : ''}</div>` : ''}
+        ${t === 'p' || t === 'q' ? '<div class="sg"><div>Recebido por</div><div>Cliente</div></div>' : ''}
+        <div class="ft">${emp.msg ? e(emp.msg) + '<br>' : ''}Documento sem valor fiscal | Código ${code}</div>
     </div>`;
 }
 
 function docTxt(o, t, p) {
     const emp = db.emp || {};
     const rs = Math.max(0, r2(o.total - rec(o)));
-    const L = [`🖨️ *${emp.nome || 'Gráfica Rápida'}*`, `📄 *${TP[t]}* — Pedido #${o.num}`, `📅 ${dts(o.date)}`];
-    if (o.cli) L.push(`👤 ${o.cli}`);
-    if (o.obs) L.push(`📝 ${o.obs}`);
-    L.push('', '*Itens*');
-    (o.items || []).forEach(it => L.push(`• ${it.qty}x ${it.nome} — ${brl(it.qty * it.preco - itDisc(it))}`));
+    const L = [`*${emp.nome || 'Gráfica Rápida'}*`, `${TP[t]} nº ${o.num}`, dts(o.date)];
+    if (o.cli) L.push(`Cliente: ${o.cli}`);
+    if (o.obs) L.push(`Obs.: ${o.obs}`);
+    L.push('');
+    (o.items || []).forEach(it => L.push(`${it.qty}x ${it.nome}: ${brl(it.qty * it.preco - itDisc(it))}`));
     L.push('');
     if (o.desc > 0) L.push(`Desconto: -${brl(o.desc)}`);
-    L.push(`💰 *Total: ${brl(o.total)}*`, `✅ Pago: ${brl(rec(o))}`, rs > 0 ? `⏳ *Saldo a pagar: ${brl(rs)}*` : '✔️ Pedido sem saldo pendente');
+    L.push(`Total: ${brl(o.total)}`, `Pago: ${brl(rec(o))}`, `Saldo: ${brl(rs)}`);
     if (t === 'p' && p) L.push('', `Pagamento de ${brl(p.valor)} em ${dtp(p.date)} (${p.forma})`);
-    if (t === 'q') L.push('', '🎉 Pedido quitado. Obrigado!');
+    if (t === 'q') L.push('', 'Pedido quitado.');
     if (rs > 0 && emp.pix) {
-        L.push('', `💳 Pix: ${emp.pix}`);
+        L.push('', `Pix: ${emp.pix}`);
         const pl = docPix(o);
         if (pl) L.push('Pix copia e cola:', pl);
     }
     if (emp.msg) L.push('', emp.msg);
-    L.push('', `Código de verificação: ${docCode(o)}`);
+    L.push('', `Código ${docCode(o)}`);
     return L.join('\n');
 }
 
